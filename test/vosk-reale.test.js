@@ -11,7 +11,7 @@ const os = require('os');
 const { execFileSync } = require('child_process');
 const { chromium } = require('playwright');
 const { avviaServer } = require('./server');
-const { usaDecimali } = require('./aiuti-pagina');
+const { usaDecimali, apriImpostazioni, tornaAiValori } = require('./aiuti-pagina');
 
 /* Frasi dettate, con una pausa fra l'una e l'altra (separatore "pausa"), e i valori attesi nella tabella. */
 const FRASI = [
@@ -55,8 +55,10 @@ test('vero Vosk: sei valori dettati di seguito con la pausa finiscono nelle case
     await page.goto(server.url);
     await page.evaluate(() => localStorage.clear());
     await page.reload();
-    await usaDecimali(page, [2, 2]);   // le frasi hanno due decimali; apre anche il riquadro Cambia
+    await usaDecimali(page, [2, 2]);   // le frasi hanno due decimali
+    await apriImpostazioni(page);
     await page.selectOption('#voce-modo', 'continuo');
+    await tornaAiValori(page);
     assert.equal(await page.inputValue('#voce-separatore'), 'pausa');
     await page.click('#cella-0-0');
     const t0 = Date.now();

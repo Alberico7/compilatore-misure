@@ -24,7 +24,6 @@
       programma: '',     // nome del programma scritto sopra la tabella (docs/2026-11-23-casella-nome-programma.md)
       barraSegno: false,    // tasto ± nella barra del telefono (docs/2026-11-26-tasti-su-giu.md)
       aggiuntaTesta: '.t',  // aggiunta al nome per l'affilatura in testa, '' = niente secondo codice (docs/2026-11-24-aggiunta-affilatura-impostabile.md)
-      impAperte: false,  // riquadro delle impostazioni chiuso, anche al primo uso (docs/2026-11-23-righe-automatiche.md)
       schedaChiavetta: true,  // segno: lo spostamento una tantum sulla Chiavetta è già fatto
       pausaInvio30: true,     // segno: il passaggio una tantum da 200 a 30 ms dopo INVIO è già fatto
       decimali01: true,       // segno: il passaggio una tantum ai decimali 0 / 1 è già fatto
@@ -154,6 +153,48 @@
     b.title = etichetta;
   }
 
+  /* ---------- pagina Impostazioni (docs/2026-12-06-pagina-impostazioni.md) ----------
+     Stessa pagina: con "#impostazioni" nell'indirizzo il contenuto lascia il posto alle impostazioni.
+     L'ingranaggio e i link "Apri le Impostazioni" cambiano solo l'indirizzo: Indietro (telefono o browser)
+     torna ai valori. Aperta direttamente (segnalibro, ricarica), "Torna ai valori" non esce dal sito. */
+  var scorrimentoValori = 0, apertaDaQui = false;
+  function inImpostazioni() { return location.hash === '#impostazioni'; }
+  /* La posizione nei valori si segna mentre si scorre: quando l'indirizzo cambia, il browser salta in cima
+     prima di "hashchange". Si torna lì senza lo scorrimento animato. */
+  function ricordaScorrimento() { if (!inImpostazioni() && $('impostazioni').hidden) scorrimentoValori = window.pageYOffset || 0; }
+  function scorriSubito(y) {
+    var h = document.documentElement, prima = h.style.scrollBehavior;
+    h.style.scrollBehavior = 'auto';
+    window.scrollTo(0, y);
+    h.style.scrollBehavior = prima;
+  }
+  function mostraVista() {
+    var imp = inImpostazioni();
+    if (imp === !$('impostazioni').hidden) return;
+    if (imp) {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      if (ascoltoContinuo) fermaContinuo('Fermata: aperte le Impostazioni.');
+    }
+    $('principale').hidden = imp;
+    $('impostazioni').hidden = !imp;
+    $('btn-impostazioni').setAttribute('aria-pressed', String(imp));
+    aggiornaBarraMobile();
+    if (!imp) {
+      // mentre era nascosta la pagina non ha misure: codici e nome si ridisegnano con la larghezza vera
+      daDisegnare.barre = daDisegnare.qr = true;
+      disegnaSchedaAperta();
+      largNome = 0; mostraNomeProgramma(stato.programma.trim());
+    }
+    scorriSubito(imp ? 0 : scorrimentoValori);
+  }
+  function apriImpostazioni() { if (!inImpostazioni()) location.hash = 'impostazioni'; }
+  function chiudiImpostazioni() {
+    if (!inImpostazioni()) return;
+    if (apertaDaQui) { history.back(); return; }
+    if (history.replaceState) { history.replaceState(null, '', location.href.split('#')[0]); mostraVista(); }
+    else location.hash = '';
+  }
+
   /* ---------- tabella ---------- */
   /* Tastiera del telefono (docs/2026-11-22-barra-telefono-e-tastiera.md): con inputmode "none" non si apre.
      Sul telefono si parte così: un tocco sceglie la casella, un secondo tocco sulla stessa apre la tastiera.
@@ -178,7 +219,6 @@
     var html = [];
     for (var i = 0; i < stato.righe.length; i++) html.push(htmlRiga(i, tipoInput));
     $('corpo-tabella').innerHTML = html.join('');
-    riepilogoImpostazioni();
   }
 
   /* docs/2026-11-23-righe-automatiche.md: quando l'ultima riga ha grado e dato, sotto ne compare una vuota.
@@ -192,12 +232,6 @@
     var corpo = $('corpo-tabella');
     if (corpo.rows.length === n) corpo.insertAdjacentHTML('beforeend', htmlRiga(n, modoInput()));
     else costruisciTabella();
-  }
-
-  /* Riga sempre visibile del riquadro delle impostazioni. */
-  function riepilogoImpostazioni() {
-    $('imp-riepilogo').textContent = (stato.modo === 'macchina' ? 'Come in macchina' : 'Con separatore') +
-      ' · decimali ' + stato.decGra + ' / ' + stato.decDat;
   }
 
   /* Decimali dei gradi (col 0) o dei dati (col 1) cambiati: le caselle di quella colonna tengono
@@ -289,7 +323,6 @@
     aggiornaProgramma();
     if (!$('verifica').hidden) mostraVerifica();
     mostraRiepilogo(usate.length);
-    riepilogoImpostazioni();
     sezione2(!inScrittura);
     aggiornaConfronto();
     if (!$('lettura').hidden) mostraLettura();
@@ -638,7 +671,6 @@
   function aggiuntaValida(a) { return !!a && Logica.testoPerCodice(a).ok; }
   function aggiornaAggiunta() {
     var a = stato.aggiuntaTesta, v = a ? Logica.testoPerCodice(a) : { ok: true };
-    $('aggiunta-riepilogo').innerHTML = 'Aggiunta per l\'affilatura in testa: ' + (a ? '<b>' + esc(a) + '</b>' : 'nessuna');
     $('avviso-aggiunta').innerHTML = v.ok ? '' : htmlMessaggio('avviso', v.messaggio + ' Finché non la correggi, il secondo codice non c\'è.');
   }
   function mostraNomeProgramma(nome, controllo) {
@@ -664,14 +696,20 @@
     }
     /* docs/2026-11-23-secondo-codice-punto-t.md e docs/2026-11-24-aggiunta-affilatura-impostabile.md: anche il
        programma per l'affilatura in testa, nome + aggiunta (di solito ".t"). Niente secondo codice se l'aggiunta
-       è vuota o non va bene (l'avviso è sotto la sua casella), o se il nome finisce già con l'aggiunta. */
+       è vuota o non va bene (l'avviso è qui e sotto la sua casella), o se il nome finisce già con l'aggiunta. */
     var h = codice('Programma', nome, 'codice-nome');
     var conT = aggiuntaValida(agg) && nome.slice(-agg.length).toLowerCase() !== agg.toLowerCase() ? nome + agg : '';
+    /* l'aggiunta si cambia nelle Impostazioni (docs/2026-12-06-pagina-impostazioni.md): l'avviso porta lì */
+    function avvisoAggiunta(testo) {
+      return '<div class="codice-nome"><div class="titolo-nome">Affilatura in testa</div><div class="messaggio avviso">' +
+        esc(testo) + ' <a href="#impostazioni">Apri le Impostazioni</a></div></div>';
+    }
     if (conT) {
       // nome e aggiunta vanno bene, quindi insieme possono essere solo troppo lunghi
       h += conT.length <= Logica.MAX_TESTO_CODICE ? codice('Affilatura in testa', conT, 'codice-nome-t')
-        : '<div class="codice-nome"><div class="titolo-nome">Affilatura in testa</div>' +
-          htmlMessaggio('avviso', 'Con "' + agg + '" il nome ha ' + conT.length + ' caratteri: nel codice a barre ne stanno al massimo ' + Logica.MAX_TESTO_CODICE + '.') + '</div>';
+        : avvisoAggiunta('Con "' + agg + '" il nome ha ' + conT.length + ' caratteri: nel codice a barre ne stanno al massimo ' + Logica.MAX_TESTO_CODICE + '.');
+    } else if (agg && !aggiuntaValida(agg)) {
+      h += avvisoAggiunta('L\'aggiunta "' + agg + '" non va bene: ' + Logica.testoPerCodice(agg).messaggio + ' Finché non la correggi, il secondo codice non c\'è.');
     }
     h += '<p class="nota">In macchina, nella pagina del caricatore: ' +
       (conT ? 'cursore sul campo del programma o dell\'affilatura in testa, poi leggi il codice giusto.' : 'cursore sul campo del programma, poi leggi il codice.') +
@@ -937,7 +975,7 @@
   /* ---------- barra in basso (telefono) ---------- */
   var cellaAttiva = null;
   function aggiornaBarraMobile() {
-    $('barra-mobile').hidden = !((cellaAttiva || ascoltoContinuo) && schermoStretto());
+    $('barra-mobile').hidden = !((cellaAttiva || ascoltoContinuo) && schermoStretto() && $('impostazioni').hidden);
     posizionaBarra();
   }
 
@@ -1424,6 +1462,16 @@
       salva();
     });
 
+    $('btn-impostazioni').addEventListener('click', function () { if (inImpostazioni()) chiudiImpostazioni(); else apriImpostazioni(); });
+    $('imp-torna').addEventListener('click', chiudiImpostazioni);
+    window.addEventListener('scroll', ricordaScorrimento, { passive: true });
+    window.addEventListener('hashchange', function () {
+      // entrando dalla pagina dei valori c'è un passo nella cronologia: "Torna ai valori" fa Indietro
+      if (inImpostazioni() && $('impostazioni').hidden) apertaDaQui = true;
+      else if (!inImpostazioni()) apertaDaQui = false;
+      mostraVista();
+    });
+
     document.querySelectorAll('.schede button').forEach(function (b) {
       b.addEventListener('click', function () { stato.scheda = b.dataset.scheda; mostraScheda(); salva(); });
     });
@@ -1431,7 +1479,6 @@
     document.querySelectorAll('[data-apri-scheda]').forEach(function (a) {
       a.addEventListener('click', function () { stato.scheda = a.dataset.apriScheda; mostraScheda(); salva(); });
     });
-    $('imp-valori').addEventListener('toggle', function () { stato.impAperte = this.open; salva(); });
     /* La stampa funziona solo aprendo il file dal PC (nella pagina pubblicata è bloccata). */
     if (location.protocol === 'file:') $('btn-stampa').hidden = false;
     $('btn-stampa').addEventListener('click', function () { window.print(); });
@@ -1568,7 +1615,6 @@
     $('invio-finale').checked = !!stato.invioFinale;
     $('barra-segno').checked = !!stato.barraSegno;
     $('mob-segno').hidden = !stato.barraSegno;
-    $('imp-valori').open = !!stato.impAperte;
     $('programma').value = stato.programma;
     $('aggiunta-testa').value = stato.aggiuntaTesta;
     aggiornaAggiunta();
@@ -1583,5 +1629,6 @@
   collegaVoce();
   aggiorna();
   mostraScheda();
+  mostraVista();
   registraSenzaRete();
 })();

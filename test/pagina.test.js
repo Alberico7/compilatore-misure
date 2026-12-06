@@ -8,7 +8,7 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { chromium } = require('playwright');
 const zxing = require('zxing-wasm/reader');
-const { usaDecimali } = require('./aiuti-pagina');
+const { usaDecimali, apriImpostazioni, tornaAiValori } = require('./aiuti-pagina');
 
 const PAGINA = pathToFileURL(path.join(__dirname, '..', 'compilatore-misure.html')).href;
 const CARTELLA_SCREENSHOT = path.join(__dirname, 'screenshot');
@@ -158,8 +158,10 @@ test('QR a blocchi (5/10/20/25 coppie, con e senza INVIO finale): contenuto esat
   await page.click('#tab-qr');
   for (const perBlocco of [5, 10, 20, 25]) {
     for (const invioFinale of [false, true]) {
+      await apriImpostazioni(page);
       await page.selectOption('#coppie-blocco', String(perBlocco));
       await page.setChecked('#invio-finale', invioFinale);
+      await tornaAiValori(page);
       while (await page.locator('#qr-prec').isEnabled()) await page.click('#qr-prec');
       const nBlocchi = Math.ceil(100 / perBlocco);
       assert.equal(await page.locator('#qr-stato').innerText(), `Blocco 1 di ${nBlocchi}`);
@@ -195,7 +197,7 @@ test('blocco QR incompleto (23 coppie a blocchi da 10)', async () => {
 
 test('modo "come in macchina", negativi e cifre dispari', async () => {
   const page = await nuovaPagina();
-  await page.check('input[name=modo][value=macchina]');
+  await apriImpostazioni(page); await page.check('input[name=modo][value=macchina]'); await tornaAiValori(page);
   await incollaExcel(page, [['2000', '1550'], ['-150', '5'], ['123', '0'], ['0050', '99999']]);
   await assert.doesNotReject(page.locator('.messaggio.avviso', { hasText: 'Valori negativi' }).waitFor());
   const { letti } = await leggiBarre(page);
@@ -224,28 +226,32 @@ test('dati non validi: nessun codice, errori segnalati', async () => {
   const { letti } = await leggiBarre(page);
   assert.deepEqual(letti, ['2000', '1512', '700', '750', '1000', '500']);
   // in modo "come in macchina" i separatori diventano errori, con suggerimento
-  await page.check('input[name=modo][value=macchina]');
+  await apriImpostazioni(page); await page.check('input[name=modo][value=macchina]'); await tornaAiValori(page);
   assert.match(await page.locator('#riepilogo').innerText(), /scegli "Con separatore"/);
   await page.context().close();
 });
 
 test('cambio dei decimali con i valori scritti: solo la colonna giusta, con messaggio', async () => {
   const page = await nuovaPagina();
-  await page.check('input[name=modo][value=separatore]');
+  await apriImpostazioni(page); await page.check('input[name=modo][value=separatore]'); await tornaAiValori(page);
   await incollaExcel(page, [['20,55', '15,59'], ['21,5', '16'], ['abc', '17,25']]);
   const cella = (r, c) => page.inputValue(`#corpo-tabella input[data-r="${r}"][data-c="${c}"]`);
+  await apriImpostazioni(page);
   await page.fill('#dec-gra', '1');
   await page.dispatchEvent('#dec-gra', 'change');
+  await tornaAiValori(page);
   assert.deepEqual([await cella(0, 0), await cella(1, 0), await cella(2, 0)], ['20,5', '21,5', 'abc']);
   assert.deepEqual([await cella(0, 1), await cella(1, 1), await cella(2, 1)], ['15,59', '16', '17,25']);
   assert.match(await page.locator('#riepilogo').innerText(), /Decimali gradi: 1\. Accorciato 1 valore\./);
   // come in macchina: aggiungendo un decimale ai dati si aggiunge lo zero in fondo
-  await page.check('input[name=modo][value=macchina]');
+  await apriImpostazioni(page); await page.check('input[name=modo][value=macchina]'); await tornaAiValori(page);
   await page.fill('#corpo-tabella input[data-r="0"][data-c="1"]', '1559');
   await page.fill('#corpo-tabella input[data-r="1"][data-c="1"]', '1600');
   await page.fill('#corpo-tabella input[data-r="2"][data-c="1"]', '1725');
+  await apriImpostazioni(page);
   await page.fill('#dec-dat', '3');
   await page.dispatchEvent('#dec-dat', 'change');
+  await tornaAiValori(page);
   assert.deepEqual([await cella(0, 1), await cella(1, 1), await cella(2, 1)], ['15590', '16000', '17250']);
   assert.match(await page.locator('#riepilogo').innerText(), /Decimali dati: 3\. Aggiunti gli zeri in fondo a 3 valori\./);
   assert.equal(await page.locator('#ant-0-1').innerText(), 'In macchina: 15.590');
@@ -328,9 +334,11 @@ test('tastiera: INVIO e frecce come in macchina', async () => {
 
 test('salvataggio automatico e "Svuota tutto" con conferma', async () => {
   const page = await nuovaPagina();
+  await apriImpostazioni(page);
   await page.check('input[name=modo][value=separatore]');
   await page.fill('#dec-dat', '3');
   await page.dispatchEvent('#dec-dat', 'change');
+  await tornaAiValori(page);
   await incollaExcel(page, [['20,00', '1,234'], ['21,5', '2']]);
   await page.click('#tab-qr');
   await page.reload();
@@ -356,6 +364,7 @@ test('salvataggio automatico e "Svuota tutto" con conferma', async () => {
 test('prova del lettore: corretto, INVIO doppio, valori attaccati', async () => {
   const page = await nuovaPagina();
   await incollaExcel(page, [['20,00', '15,50'], ['21,00', '16,00']]);
+  await apriImpostazioni(page);   // la prova del lettore sta in fondo alle Impostazioni
   const prova = '#prova';
   await page.click(prova);
   await page.keyboard.type('2000\n1550\n2100\n1600\n');
@@ -703,19 +712,20 @@ test('affilatura in testa: l\'aggiunta si imposta', async () => {
     const page = await nuovaPagina(1200, { telefono, scheda: 'barre' });
     const box = page.locator('#nome-programma');
     const leggi = async (id) => decodifica(await page.locator(id + ' svg').screenshot(), BarcodeFormat.CODE_128);
+    // l'aggiunta sta nelle Impostazioni (docs/2026-12-06-pagina-impostazioni.md)
     const aggiunta = async (testo) => {
-      if (!await page.locator('#aggiunta-testa').isVisible()) await page.click('#imp-aggiunta > summary');
+      await apriImpostazioni(page);
       await page.fill('#aggiunta-testa', testo);
+      await tornaAiValori(page);
     };
-    // predefinita ".t", riquadro chiuso
+    // predefinita ".t", nella pagina dei valori non si vede
     assert.equal(await page.locator('#aggiunta-testa').isVisible(), false);
-    assert.match(await page.innerText('#aggiunta-riepilogo'), /affilatura in testa: \.t$/);
+    assert.equal(await page.inputValue('#aggiunta-testa'), '.t');
     await page.fill('#programma', 'FRESA-1234');
     assert.equal(await leggi('#codice-nome-t'), 'FRESA-1234.t');
     // un'altra aggiunta
     await aggiunta('_T');
     assert.equal(await leggi('#codice-nome-t'), 'FRESA-1234_T');
-    assert.match(await page.innerText('#aggiunta-riepilogo'), /: _T$/);
     // il nome finisce già con l'aggiunta (maiuscole o minuscole): un codice solo
     await page.fill('#programma', 'FRESA_t');
     assert.equal(await leggi('#codice-nome'), 'FRESA_t');
@@ -725,28 +735,33 @@ test('affilatura in testa: l\'aggiunta si imposta', async () => {
     await aggiunta('');
     assert.equal(await page.locator('#codice-nome-t').count(), 0);
     assert.equal(await box.locator('.messaggio').count(), 0);
-    assert.match(await page.innerText('#aggiunta-riepilogo'), /nessuna/);
     assert.match(await box.innerText(), /cursore sul campo del programma, poi leggi il codice\./);
-    // carattere non ammesso: avviso sotto la casella, niente secondo codice
+    // carattere non ammesso: avviso sotto la casella e sotto il codice del programma, niente secondo codice
     await aggiunta('.è');
-    assert.match(await page.innerText('#avviso-aggiunta'), /"è" non si può mettere in un codice a barre/);
+    assert.match(await page.locator('#avviso-aggiunta').textContent(), /"è" non si può mettere in un codice a barre/);
     assert.equal(await page.locator('#codice-nome-t').count(), 0);
+    assert.match(await box.innerText(), /L'aggiunta ".è" non va bene: "è" non si può mettere in un codice a barre.* Finché non la correggi, il secondo codice non c'è\. Apri le Impostazioni/);
+    await box.locator('a[href="#impostazioni"]').click();   // il link porta alla casella da correggere
+    await page.locator('#aggiunta-testa').waitFor({ state: 'visible' });
+    await tornaAiValori(page);
     // un segno nell'aggiunta fa comparire la nota sui segni, anche con un nome di sole lettere e cifre
     await aggiunta('-TESTA');
-    assert.equal(await page.innerText('#avviso-aggiunta'), '');
+    assert.equal(await page.locator('#avviso-aggiunta').textContent(), '');
     assert.equal(await leggi('#codice-nome-t'), 'ALBERO7-TESTA');
     assert.match(await box.innerText(), /segni escano giusti/);
     // troppo lungo con l'aggiunta: il primo c'è, al posto del secondo il messaggio
     await page.fill('#programma', 'A'.repeat(36));
     assert.equal(await page.locator('#codice-nome').count(), 1);
     assert.equal(await page.locator('#codice-nome-t').count(), 0);
-    assert.match(await box.innerText(), /Con "-TESTA" il nome ha 42 caratteri: nel codice a barre ne stanno al massimo 40\./);
+    assert.match(await box.innerText(), /Con "-TESTA" il nome ha 42 caratteri: nel codice a barre ne stanno al massimo 40\. Apri le Impostazioni/);
     // dentro lo schermo
+    await apriImpostazioni(page);
     const largPagina = await page.evaluate(() => document.documentElement.clientWidth);
-    for (const id of ['#imp-aggiunta', '#aggiunta-testa']) {
+    for (const id of ['#imp-codici', '#aggiunta-testa']) {
       const b = await page.locator(id).boundingBox();
       assert.ok(b.x >= 0 && b.x + b.width <= largPagina, `${id} dentro lo schermo`);
     }
+    await tornaAiValori(page);
     // resta dopo un ricaricamento
     await page.reload();
     assert.equal(await page.inputValue('#aggiunta-testa'), '-TESTA');
@@ -790,6 +805,8 @@ test('smartphone: impaginazione, nessuno scorrimento orizzontale, comandi grandi
   await controllaTelefono(page, 'scuro QR');
   await page.tap('#btn-tema');
   await controllaTelefono(page, 'chiaro QR');
+  await apriImpostazioni(page);   // docs/2026-12-06-pagina-impostazioni.md
+  await controllaTelefono(page, 'chiaro Impostazioni');
   assert.deepEqual(page.erroriJs, []);
   await page.context().close();
 });
@@ -802,8 +819,10 @@ test('smartphone: un tocco sceglie la casella, due aprono il tastierino; barra I
   assert.equal(await page.getAttribute('#cella-0-0', 'enterkeyhint'), 'next');
   assert.equal(await page.locator('#barra-mobile').isVisible(), false);
   const attivo = () => page.evaluate(() => document.activeElement.getAttribute('aria-label'));
-  // il ± nella barra si accende dalle impostazioni (docs/2026-11-26-tasti-su-giu.md; il riquadro Cambia nei test è aperto)
+  // il ± nella barra si accende dalle Impostazioni (docs/2026-11-26-tasti-su-giu.md)
+  await apriImpostazioni(page);
   await page.tap('#barra-segno');
+  await tornaAiValori(page);
   // primo tocco: sceglie la casella, la tastiera resta chiusa
   await page.tap('#cella-0-0');
   assert.equal(await attivo(), 'Grado 1');
@@ -845,8 +864,10 @@ test('smartphone: un tocco sceglie la casella, due aprono il tastierino; barra I
   assert.equal(await modo('#cella-0-0'), 'none', 'tocco su un\'altra casella con la tastiera chiusa: resta chiusa');
   assert.equal(await page.locator('#ant-0-0').innerText(), 'In macchina: 20.50');
   // nel modo "come in macchina" il tastierino è solo numerico
+  await apriImpostazioni(page);
+  assert.equal(await page.locator('#barra-mobile').isVisible(), false, 'nelle Impostazioni niente barra');
   await page.tap('#modo-macchina');
-  await page.locator('#barra-mobile').waitFor({ state: 'hidden', timeout: 2000 });   // barra nascosta fuori dalla tabella
+  await tornaAiValori(page);
   await page.tap('#cella-0-0');
   await page.tap('#cella-0-0');
   assert.equal(await modo('#cella-0-0'), 'numeric');
@@ -917,7 +938,9 @@ test('smartphone: tasto ± nella barra solo se acceso nelle impostazioni, e si r
   const segnoVisibile = async () => { await page.tap('#cella-0-0'); return page.locator('#mob-segno').isVisible(); };
   assert.equal(await page.isChecked('#barra-segno'), false);
   assert.equal(await segnoVisibile(), false, 'di predefinito il ± non c\'è');
-  await page.tap('#barra-segno');   // il riquadro Cambia nei test è aperto (usaDecimali)
+  await apriImpostazioni(page);
+  await page.tap('#barra-segno');
+  await tornaAiValori(page);
   assert.equal(await segnoVisibile(), true, 'acceso: compare subito');
   await page.reload();
   assert.equal(await page.isChecked('#barra-segno'), true);
@@ -1002,7 +1025,9 @@ test('smartphone: QR dentro lo schermo e decodifica esatta', async () => {
   const { coppie, attese } = generaCoppie(25, 13);
   await incollaExcel(page, coppie);
   await page.tap('#tab-qr');
+  await apriImpostazioni(page);
   await page.selectOption('#coppie-blocco', '25');
+  await tornaAiValori(page);
   const box = await page.locator('#qr-codice').boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 390, 'QR dentro lo schermo');
   assert.equal(await decodifica(await page.locator('#qr-codice svg').screenshot(), BarcodeFormat.QR_CODE), attese.join('\r'));
@@ -1047,9 +1072,12 @@ test('screenshot della pagina', async () => {
     await page.click('#tab-qr');
     await page.locator('#sez-codici').screenshot({ path: path.join(CARTELLA_SCREENSHOT, `pc-${t}-4-qr.png`) });
   }
+  await apriImpostazioni(page);
+  await page.screenshot({ path: path.join(CARTELLA_SCREENSHOT, 'pc-chiaro-5-impostazioni.png'), fullPage: true });
   await page.click('#prova');
   await page.keyboard.type('21494\n\n2694\n');
   await page.locator('#sez-prova').screenshot({ path: path.join(CARTELLA_SCREENSHOT, 'pc-chiaro-5-prova-lettore.png') });
+  await tornaAiValori(page);
   await page.click('#btn-svuota');
   await page.screenshot({ path: path.join(CARTELLA_SCREENSHOT, 'pc-chiaro-6-conferma.png') });
   await page.click('#conferma-no');

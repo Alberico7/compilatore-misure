@@ -5,7 +5,10 @@ const assert = require('node:assert/strict');
 const path = require('path');
 const { chromium } = require('playwright');
 const { avviaServer } = require('./server');
-const { usaDecimali } = require('./aiuti-pagina');
+const { usaDecimali, apriImpostazioni, tornaAiValori } = require('./aiuti-pagina');
+
+/* La dettatura si imposta nelle Impostazioni (docs/2026-12-06-pagina-impostazioni.md): si aprono e si torna ai valori. */
+async function nelleImpostazioni(page, azione) { await apriImpostazioni(page); await azione(); await tornaAiValori(page); }
 
 let browser, server;
 test.before(async () => {
@@ -157,7 +160,7 @@ test('barra spaziatrice tenuta premuta nella tabella (PC)', async () => {
 
 test('più valori con un tocco, separati dalla pausa: 20 coppie, "correggi" e "stop"', async () => {
   const page = await nuovaPagina();
-  await page.selectOption('#voce-modo', 'continuo');
+  await nelleImpostazioni(page, () => page.selectOption('#voce-modo', 'continuo'));
   assert.equal(await page.inputValue('#voce-separatore'), 'pausa', 'pausa predefinita');
   await page.click('#btn-voce');
   await page.waitForFunction(() => window.__voce.attivo);
@@ -198,8 +201,10 @@ test('più valori con un tocco, separati dalla pausa: 20 coppie, "correggi" e "s
 
 test('più valori separati da "avanti": anche detti d\'un fiato, con pause a metà numero', async () => {
   const page = await nuovaPagina();
-  await page.selectOption('#voce-modo', 'continuo');
-  await page.selectOption('#voce-separatore', 'avanti');
+  await nelleImpostazioni(page, async () => {
+    await page.selectOption('#voce-modo', 'continuo');
+    await page.selectOption('#voce-separatore', 'avanti');
+  });
   await page.click('#btn-voce');
   await page.waitForFunction(() => window.__voce.attivo);
   await page.evaluate(() => window.__voce.dici('duecento'));             // pausa a metà numero
@@ -221,7 +226,7 @@ test('ascolto continuo: si ferma dopo 30 s di silenzio e se la pagina va in seco
   const page = await nuovaPagina();
   await page.clock.install();
   await page.reload();
-  await page.selectOption('#voce-modo', 'continuo');
+  await nelleImpostazioni(page, () => page.selectOption('#voce-modo', 'continuo'));
   await page.click('#btn-voce');
   await page.waitForFunction(() => window.__voce.attivo);
   await page.clock.runFor(29000);
@@ -266,7 +271,7 @@ test('telefono: 🎤 nella barra in basso, la tastiera non si apre mentre si det
 
 test('screenshot della dettatura sul PC', async () => {
   const page = await nuovaPagina();
-  await page.selectOption('#voce-modo', 'continuo');
+  await nelleImpostazioni(page, () => page.selectOption('#voce-modo', 'continuo'));
   await page.click('#cella-0-0');
   await page.click('#btn-voce');
   await page.waitForFunction(() => window.__voce.attivo);
@@ -295,8 +300,7 @@ test('preparazione all\'apertura spenta di predefinito; per chi l\'aveva accesa 
   await page.waitForTimeout(2000);
   assert.equal(await page.evaluate(() => window.__voce.tentativi), 0);
   // rimessa a mano, resta
-  await page.evaluate(() => { document.getElementById('imp-valori').open = true; });
-  await page.locator('#voce-prepara').check();
+  await nelleImpostazioni(page, () => page.locator('#voce-prepara').check());
   await page.reload();
   assert.equal(await page.locator('#voce-prepara').isChecked(), true);
   await page.waitForFunction(() => window.__voce.preparato === 1);
@@ -330,13 +334,13 @@ test('dettatura pronta all\'apertura: niente senza modello, con l\'impostazione 
   // impostazione spenta: si salva e vale alla riapertura
   page = await nuovaPagina({ prepara: true });
   assert.equal(await page.locator('#voce-prepara').isChecked(), true, 'attiva in partenza');
-  await page.locator('#voce-prepara').uncheck();
+  await nelleImpostazioni(page, () => page.locator('#voce-prepara').uncheck());
   await page.reload();
   await page.waitForTimeout(3000);
   assert.equal(await page.locator('#voce-prepara').isChecked(), false);
   assert.equal(await page.evaluate(() => window.__voce.tentativi), 0);
   // riaccesa: si prepara subito
-  await page.locator('#voce-prepara').check();
+  await nelleImpostazioni(page, () => page.locator('#voce-prepara').check());
   await page.waitForFunction(() => window.__voce.preparato === 1);
   await page.context().close();
 
@@ -380,7 +384,7 @@ test('tocco durante la preparazione: "tieni premuto" parte alla fine, una volta 
 
 test('tocco durante la preparazione: "più valori" parte alla fine, una volta sola', async () => {
   const page = await nuovaPagina({ prepara: true, voce: { ritardo: 1500 } });
-  await page.selectOption('#voce-modo', 'continuo');
+  await nelleImpostazioni(page, () => page.selectOption('#voce-modo', 'continuo'));
   await page.reload();
   await preparando(page);
   await page.click('#btn-voce');

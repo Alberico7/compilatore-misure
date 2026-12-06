@@ -9,7 +9,7 @@ const os = require('os');
 const http = require('http');
 const { pathToFileURL } = require('url');
 const { chromium } = require('playwright');
-const { usaDecimali } = require('./aiuti-pagina');
+const { usaDecimali, apriImpostazioni, tornaAiValori } = require('./aiuti-pagina');
 
 const PAGINA = pathToFileURL(path.join(__dirname, '..', 'compilatore-misure.html')).href;
 const SITO = path.join(__dirname, '..', 'sito');
@@ -158,8 +158,10 @@ test('liste: salva, modifiche non salvate, salva come con nome già usato, apri,
   await page.click('#btn-svuota'); await page.click('#conferma-si');
   assert.equal(await nomeProgramma(page), '', 'Svuota tutto chiude la lista e svuota il nome');
   assert.match(await page.innerText('#elenco-liste'), /Flangia 1234/, '...ma non la cancella');
+  await apriImpostazioni(page);
   await page.check('#modo-macchina');
   await page.fill('#dec-dat', '3'); await page.dispatchEvent('#dec-dat', 'change');
+  await tornaAiValori(page);
   await incolla(page, [['9000', '1500']]);
   await salvaCome(page, 'Albero');
   // "Salva come" con un nome già usato (maiuscole diverse): chiede se sostituire

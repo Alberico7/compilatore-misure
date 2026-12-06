@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
 
 const PAGINA = pathToFileURL(path.join(__dirname, '..', 'compilatore-misure.html')).href;
 const CARTELLA_SCREENSHOT = path.join(__dirname, 'screenshot');
-const { CHIAVE } = require('./aiuti-pagina');
+const { CHIAVE, apriImpostazioni, tornaAiValori } = require('./aiuti-pagina');
 
 let browser;
 test.before(async () => {
@@ -42,36 +42,86 @@ async function apri(larghezza, { telefono = true, salvato = null, altezza = 844 
 
 const UTENTE_CHE_TORNA = { righe: [['', ''], ['', ''], ['', ''], ['', ''], ['', '']], modo: 'separatore', decGra: 2, decDat: 2 };
 
-test('prima volta: 5 righe e impostazioni chiuse, con riepilogo che segue le scelte e si ricorda', async () => {
-  // docs/2026-11-23-righe-automatiche.md: il riquadro Cambia parte chiuso, niente casella Righe
+/* docs/2026-12-06-pagina-impostazioni.md: le impostazioni stanno in una pagina a parte, aperta con l'ingranaggio
+   (prima un riquadro "Cambia" per sezione, docs/2026-11-23-righe-automatiche.md). */
+test('prima volta: 5 righe e niente impostazioni in mezzo; pagina Impostazioni con l\'ingranaggio', async () => {
   const page = await apri(390);
+  const vista = () => page.evaluate(() => ({ hash: location.hash, valori: !document.getElementById('principale').hidden,
+    imp: !document.getElementById('impostazioni').hidden, premuto: document.getElementById('btn-impostazioni').getAttribute('aria-pressed') }));
   assert.equal(await page.locator('#corpo-tabella tr').count(), 5);
-  assert.equal(await page.$eval('#imp-valori', (d) => d.open), false, 'chiuse anche al primo uso');
-  assert.equal(await page.locator('#imp-riepilogo').innerText(), 'Con separatore · decimali 0 / 1');
   assert.equal(await page.locator('#num-righe').count(), 0);
-  await page.tap('#imp-valori summary');
-  assert.equal(await page.$eval('#imp-valori', (d) => d.open), true);
+  assert.equal(await page.locator('details.riquadro, .cambia').count(), 0, 'niente più riquadri "Cambia"');
+  assert.deepEqual(await vista(), { hash: '', valori: true, imp: false, premuto: 'false' });
+  for (const id of ['#modo-macchina', '#dec-gra', '#aggiunta-testa', '#coppie-blocco', '#invio-finale', '#ch-rit-car', '#ch-codice', '#prova']) {
+    assert.equal(await page.locator(id).isVisible(), false, id + ' non sta nella pagina dei valori');
+  }
+  // ingranaggio a linea, a una tinta come il sole e la luna del tema
+  const icona = await page.$eval('#btn-impostazioni', (b) => {
+    const svg = b.querySelectorAll('svg'), s = getComputedStyle(svg[0]);
+    return { n: svg.length, nome: svg[0].getAttribute('data-icona'), tratto: s.stroke, riempimento: s.fill, colore: getComputedStyle(b).color,
+      classe: svg[0].getAttribute('class'), testo: b.textContent, nome2: b.getAttribute('aria-label') };
+  });
+  assert.deepEqual([icona.n, icona.nome, icona.classe, icona.testo, icona.nome2], [1, 'ingranaggio', 'icona', '', 'Impostazioni']);
+  assert.equal(icona.tratto, icona.colore, 'tratto del colore del testo');
+  assert.equal(icona.riempimento, 'none');
+  const ing = await page.locator('#btn-impostazioni').boundingBox(), tema = await page.locator('#btn-tema').boundingBox();
+  assert.ok(ing.width >= 44 && ing.height >= 44 && Math.abs(ing.height - tema.height) < 1, 'grande come il pulsante del tema');
+  assert.ok(ing.x + ing.width <= tema.x, 'accanto al tema');
+  // si apre: gruppi con un titolo, in ordine; sul telefono niente Prova del lettore e niente barra
+  await page.tap('#cella-0-0');
+  await page.tap('#btn-impostazioni');
+  assert.deepEqual(await vista(), { hash: '#impostazioni', valori: false, imp: true, premuto: 'true' });
+  assert.equal(await page.locator('#barra-mobile').isVisible(), false);
+  const titoli = await page.$$eval('#impostazioni .gruppo-imp', (ss) => ss.filter((s) => s.offsetParent !== null).map((s) => s.querySelector('h2').textContent));
+  assert.deepEqual(titoli, ['Valori', 'Codici a barre e QR', 'Chiavetta'], 'dettatura solo dal sito, prova del lettore solo sul PC');
+  assert.deepEqual(await page.$$eval('#imp-chiavetta h3', (hh) => hh.map((h) => h.textContent)), ['Scrittura in macchina', 'Codice Bluetooth', 'Firmware']);
+  assert.deepEqual(await page.$$eval('#imp-codici h3', (hh) => hh.map((h) => h.textContent)), ['Affilatura in testa', 'QR']);
   await page.tap('#modo-macchina');
   await page.fill('#dec-dat', '3');
   await page.dispatchEvent('#dec-dat', 'change');
-  assert.equal(await page.locator('#imp-riepilogo').innerText(), 'Come in macchina · decimali 0 / 3');
-  await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k)).impAperte === true, CHIAVE);
-  await page.reload();
-  assert.equal(await page.$eval('#imp-valori', (d) => d.open), true, 'lasciato aperto: resta aperto');
-  await page.tap('#imp-valori summary');
-  // l'evento "toggle" arriva dopo il tocco: si aspetta che la scelta sia salvata
-  await page.waitForFunction((k) => JSON.parse(localStorage.getItem(k)).impAperte === false, CHIAVE);
-  await page.reload();
-  assert.equal(await page.$eval('#imp-valori', (d) => d.open), false, 'chiuso dopo la ricarica');
-  assert.equal(await page.locator('#imp-riepilogo').innerText(), 'Come in macchina · decimali 0 / 3');
+  await page.screenshot({ path: path.join(CARTELLA_SCREENSHOT, 'semplicita-impostazioni-telefono.png'), fullPage: true });
+  // Indietro del telefono: torna ai valori, con le scelte fatte
+  await page.goBack();
+  await page.locator('#principale').waitFor({ state: 'visible' });
+  assert.deepEqual(await vista(), { hash: '', valori: true, imp: false, premuto: 'false' });
+  await page.fill('#cella-0-1', '1234');
+  assert.equal(await page.locator('#ant-0-1').innerText(), 'In macchina: 1.234');
+  // dal centro della pagina, il link di un avviso apre le Impostazioni; "Torna ai valori" riporta lì
+  await apriImpostazioni(page);
+  await page.fill('#aggiunta-testa', '.è');
+  await tornaAiValori(page);
+  await page.fill('#programma', 'FRESA');
+  const link = page.locator('#nome-programma a[href="#impostazioni"]');
+  await link.scrollIntoViewIfNeeded();
+  const prima = await page.evaluate(() => window.pageYOffset);
+  assert.ok(prima > 200, 'il link è più in basso nella pagina (' + prima + ')');
+  await link.tap();
+  await page.locator('#impostazioni').waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => window.pageYOffset), 0, 'le Impostazioni si aprono dall\'inizio');
+  await page.tap('#imp-torna');
+  await page.locator('#principale').waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => window.pageYOffset), prima);
+  // aperta direttamente (segnalibro, ricarica): si vede subito; "Torna ai valori" resta nel sito
+  await page.goto('about:blank');   // altrimenti cambierebbe solo l'indirizzo nella stessa pagina
+  await page.goto(PAGINA + '#impostazioni');
+  assert.deepEqual(await vista(), { hash: '#impostazioni', valori: false, imp: true, premuto: 'true' });
+  assert.equal(await page.isChecked('#modo-macchina'), true, 'le scelte restano');
+  assert.equal(await page.inputValue('#dec-dat'), '3');
+  await page.tap('#imp-torna');
+  assert.deepEqual(await vista(), { hash: '', valori: true, imp: false, premuto: 'false' });
+  assert.equal(page.url(), PAGINA, 'indirizzo senza #impostazioni');
+  // l'ingranaggio premuto di nuovo chiude
+  await page.tap('#btn-impostazioni');
+  await page.tap('#btn-impostazioni');
+  await page.locator('#principale').waitFor({ state: 'visible' });
   assert.deepEqual(page.erroriJs, []);
   await page.context().close();
 });
 
-test('chi torna: impostazioni chiuse e Grado 1 visibile senza scorrere, anche su un telefono piccolo', async () => {
+test('chi torna: niente impostazioni in mezzo e Grado 1 visibile senza scorrere, anche su un telefono piccolo', async () => {
   for (const [l, a] of [[390, 844], [360, 740]]) {
     const page = await apri(l, { salvato: UTENTE_CHE_TORNA, altezza: a });
-    assert.equal(await page.$eval('#imp-valori', (d) => d.open), false);
+    assert.equal(await page.locator('#impostazioni').isVisible(), false);
     const box = await page.locator('#cella-0-0').boundingBox();
     assert.ok(box.y + box.height <= a, `Grado 1 visibile a ${l}×${a} (fondo a ${Math.round(box.y + box.height)})`);
     if (l === 390) await page.screenshot({ path: path.join(CARTELLA_SCREENSHOT, 'semplicita-apertura-telefono.png') });
@@ -182,7 +232,7 @@ test('pausa dopo INVIO: 30 ms predefiniti, i 200 ms di prima passano a 30 una vo
   // dopo il passaggio, 200 rimesso a mano resta
   await salvaCon(Object.assign({}, UTENTE_CHE_TORNA, { scheda: 'chiavetta', chRitInv: 200 }));
   await page.reload();
-  await page.evaluate(() => { document.getElementById('ch-scrittura').open = true; });
+  await apriImpostazioni(page);
   await page.fill('#ch-rit-inv', '200');
   await page.dispatchEvent('#ch-rit-inv', 'change');
   assert.equal(await pausa(), 200);
@@ -212,7 +262,7 @@ test('decimali: 0 per i gradi e 1 per i dati; i 2 / 2 di prima passano a 0 / 1 s
   await page.reload();
   assert.deepEqual(await dec(), ['1', '3'], 'altri decimali scelti: restano');
   // al primo salvataggio si scrivono i nomi nuovi
-  await page.evaluate(() => { document.getElementById('imp-valori').open = true; });
+  await apriImpostazioni(page);
   await page.check('#modo-macchina');
   const salvato = await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), CHIAVE);
   assert.equal(salvato.decGra, 1); assert.equal(salvato.decDat, 3);
@@ -226,18 +276,17 @@ test('decimali: 0 per i gradi e 1 per i dati; i 2 / 2 di prima passano a 0 / 1 s
   await page.context().close();
 });
 
-test('scheda Chiavetta: prima collegamento e pulsanti, impostazioni di scrittura chiuse con riepilogo', async () => {
+test('scheda Chiavetta: collegamento, pulsanti ed esito; le impostazioni di scrittura nelle Impostazioni', async () => {
   const page = await apri(390, { salvato: Object.assign({}, UTENTE_CHE_TORNA, { scheda: 'chiavetta', righe: [['1', '2']] }) });
-  const ordine = await page.evaluate(() => ['ch-mezzo', 'btn-ch-invia', 'esito-chiavetta', 'ch-scrittura']
+  const ordine = await page.evaluate(() => ['ch-mezzo', 'btn-ch-invia', 'esito-chiavetta']
     .map((id) => document.getElementById(id).getBoundingClientRect().top));
-  assert.deepEqual([...ordine].sort((a, b) => a - b), ordine, 'collegamento, pulsanti, esito, impostazioni');
-  assert.equal(await page.$eval('#ch-scrittura', (d) => d.open), false);
-  assert.equal(await page.locator('#ch-imp-riepilogo').innerText(), 'pause 30 / 30 ms · tutte le coppie');
-  await page.tap('#ch-scrittura summary');
+  assert.deepEqual([...ordine].sort((a, b) => a - b), ordine, 'collegamento, pulsanti, esito');
+  assert.equal(await page.locator('#pannello-chiavetta details, #pannello-chiavetta input[type=number]').count(), 0, 'niente impostazioni nella scheda');
+  await page.locator('#sez-codici').screenshot({ path: path.join(CARTELLA_SCREENSHOT, 'semplicita-chiavetta-telefono.png') });
+  await apriImpostazioni(page);
   await page.fill('#ch-coppie', '10');
   await page.dispatchEvent('#ch-coppie', 'change');
-  assert.equal(await page.locator('#ch-imp-riepilogo').innerText(), 'pause 30 / 30 ms · 10 coppie per pressione');
-  await page.locator('#sez-codici').screenshot({ path: path.join(CARTELLA_SCREENSHOT, 'semplicita-chiavetta-telefono.png') });
+  assert.equal(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)).chCoppie, CHIAVE), 10);
   assert.deepEqual(page.erroriJs, []);
   await page.context().close();
 });
@@ -248,8 +297,8 @@ test('logo: accanto al titolo, icona del browser e icone per la schermata Home s
   const logo = page.locator('h1 .logo');
   assert.equal(await logo.isVisible(), true);
   assert.ok(await logo.evaluate((i) => i.complete && i.naturalWidth > 0), 'il logo si carica');
-  const box = await logo.boundingBox(), tema = await page.locator('#btn-tema').boundingBox();
-  assert.ok(box.x + box.width < tema.x, 'il logo non tocca il pulsante del tema');
+  const box = await logo.boundingBox(), ing = await page.locator('#btn-impostazioni').boundingBox();
+  assert.ok(box.x + box.width < ing.x, 'il logo non tocca i pulsanti delle Impostazioni e del tema');
   assert.match(await page.getAttribute('link[rel="icon"]', 'href'), /^data:image\/svg\+xml;base64,/);
   assert.equal(await page.locator('link[rel="apple-touch-icon"]').count(), 0, 'nel file per il PC niente PNG esterne');
   await page.context().close();
@@ -301,7 +350,6 @@ test('pagina più semplice: frecce, caselle, sicurezza, prova del lettore', asyn
   let page = await apri(390);
   assert.equal(await page.locator('#btn-aggiungi').count(), 0, 'niente "+ Aggiungi riga"');
   assert.equal(await page.locator('#btn-togli').count(), 0, 'niente "− Elimina ultima riga"');
-  assert.equal(await page.locator('#sez-prova').isVisible(), false, 'sul telefono niente Prova del lettore');
   assert.match(await page.locator('#sez-guida h2').innerText(), /^3\s*Guida$/);
   assert.equal((await page.locator('.sicurezza').innerText()).trim(), 'Sicurezza: prima di avviare la tastatura controlla sempre i valori sullo schermo della macchina.');
   assert.match(await page.locator('#sez-guida').innerText(), /non avvia cicli: un valore sbagliato può mandare il tastatore contro l'utensile/);
@@ -313,22 +361,27 @@ test('pagina più semplice: frecce, caselle, sicurezza, prova del lettore', asyn
   assert.equal(await freccia(voce), '"▶"');
   await page.click(voce);
   assert.equal(await freccia(voce), '"▼"');
-  assert.equal(await freccia('#imp-valori > summary'), 'none', 'i riquadri "Cambia" hanno già la loro freccia');
   // sotto la casella solo "In macchina"
   await page.fill('#cella-0-1', '152,5');
   assert.equal(await page.locator('#ant-0-1').innerText(), 'In macchina: 152.5');
+  await apriImpostazioni(page);
+  assert.equal(await page.locator('#sez-prova').isVisible(), false, 'sul telefono niente Prova del lettore, neanche nelle Impostazioni');
   assert.deepEqual(page.erroriJs, []);
   await page.context().close();
 
-  // PC, anche con la finestra stretta: la Prova del lettore c'è; la tendina solo con i valori corretti
+  // PC, anche con la finestra stretta: la Prova del lettore c'è, in fondo alle Impostazioni; la tendina solo con i valori corretti
   for (const l of [1200, 500]) {
     page = await apri(l, { telefono: false });
+    assert.match(await page.locator('#sez-guida h2').innerText(), /^3\s*Guida$/, 'anche sul PC la Guida è la 3');
+    assert.deepEqual(await page.$$eval('nav.indice a', (aa) => aa.map((a) => a.getAttribute('href'))), ['#sez-dati', '#sez-codici', '#sez-guida']);
+    await apriImpostazioni(page);
     assert.equal(await page.locator('#sez-prova').isVisible(), true, 'Prova del lettore sul PC a ' + l);
-    assert.match(await page.locator('#sez-guida h2').innerText(), /4\s*Guida/);
     assert.equal(await page.locator('#confronto').isVisible(), false, 'senza valori niente tendina');
     assert.match(await page.locator('#esito-prova').innerText(), /Prima completa e correggi/);
+    await tornaAiValori(page);
     await page.fill('#cella-0-0', '20');
     await page.fill('#cella-0-1', '15');
+    await apriImpostazioni(page);
     assert.equal(await page.locator('#confronto').isVisible(), true);
     assert.deepEqual(page.erroriJs, []);
     await page.context().close();

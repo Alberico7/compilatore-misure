@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
 const { avviaServer } = require('./server');
-const { usaDecimali } = require('./aiuti-pagina');
+const { usaDecimali, apriImpostazioni, tornaAiValori } = require('./aiuti-pagina');
 const { versioneFirmware, compilatoreOSalta, compila, avviaSimulatore, CHIAVETTA } = require('./chiavetta-sim');
 
 const { cc, salta } = compilatoreOSalta();
@@ -189,9 +189,10 @@ test('cavo (WebUSB): invio con le impostazioni scelte, anche da telefono', { ski
     await sim.comando('MODO caricamento');
     const page = await nuovaPagina(sim, {}, { telefono: true });
     await scrivi(page, COPPIE);
-    await page.evaluate(() => { document.getElementById('ch-scrittura').open = true; });
+    await apriImpostazioni(page);
     await page.fill('#ch-coppie', '1');
     await page.locator('#ch-coppie').dispatchEvent('change');
+    await tornaAiValori(page);
     await premi(page, 'cavo', 'invia');
     await page.locator('#esito-chiavetta .messaggio.ok').waitFor();
     assert.match(await page.locator('#esito-chiavetta').innerText(), /Chiavetta 3F2A: 6 valori caricati[^]*ricollegala senza premere il pulsante/);
@@ -210,20 +211,23 @@ test('codice Bluetooth: generato, impostato solo con il cavo dopo conferma, poi 
   try {
     const page = await nuovaPagina(sim);
     await page.click('#tab-chiavetta');
-    await page.click('.ch-avanzate summary');
+    const prima = await page.locator('#esito-chiavetta').innerHTML();
+    // il codice sta nelle Impostazioni, e lì compaiono i suoi messaggi (docs/2026-12-06-pagina-impostazioni.md)
+    await apriImpostazioni(page);
     await page.click('#btn-ch-codice');
-    assert.match(await page.locator('#esito-chiavetta').innerText(), /6 cifre/);
+    assert.match(await page.locator('#esito-codice').innerText(), /6 cifre/);
     await page.click('#btn-ch-genera');
     const codice = await page.inputValue('#ch-codice');
     assert.match(codice, /^\d{6}$/);
     await page.click('#btn-ch-codice');
     assert.match(await page.locator('#conferma-testo').innerText(), new RegExp('codice ' + codice));
     await page.click('#conferma-si');
-    await page.locator('#esito-chiavetta .messaggio.ok').waitFor();
-    assert.match(await page.locator('#esito-chiavetta').innerText(), /Codice impostato/);
+    await page.locator('#esito-codice .messaggio.ok').waitFor();
+    assert.match(await page.locator('#esito-codice').innerText(), /Codice impostato/);
     await page.click('#btn-ch-spegni');
     await page.click('#conferma-si');
-    await page.locator('#esito-chiavetta .messaggio.ok').filter({ hasText: 'spento' }).waitFor();
+    await page.locator('#esito-codice .messaggio.ok').filter({ hasText: 'spento' }).waitFor();
+    assert.equal(await page.locator('#esito-chiavetta').innerHTML(), prima, "la scheda Chiavetta resta com'era");
     // solo cifre, al massimo 6
     await page.fill('#ch-codice', '12a34567');
     await page.locator('#ch-codice').dispatchEvent('input');
@@ -291,8 +295,9 @@ test('screenshot della scheda Chiavetta sul PC', { skip: salta }, async () => {
     await page.locator('#esito-chiavetta .messaggio.ok').waitFor();
     await page.click('#btn-ch-controlla');
     await page.locator('#esito-chiavetta .messaggio.ok').filter({ hasText: 'Uguali' }).waitFor();
-    await page.click('.ch-avanzate summary');
     await page.locator('#sez-codici').screenshot({ path: path.join(CARTELLA_SCREENSHOT, 'chiavetta-pc.png') });
+    await apriImpostazioni(page);
+    await page.locator('#imp-chiavetta').screenshot({ path: path.join(CARTELLA_SCREENSHOT, 'chiavetta-pc-impostazioni.png') });
     await page.context().close();
   } finally { sim.chiudi(); }
 });
@@ -302,9 +307,10 @@ test('Controlla la chiavetta: avanzamento, confronto con la tabella (valori e im
   try {
     const page = await nuovaPagina(sim);
     await scrivi(page, COPPIE);
-    await page.evaluate(() => { document.getElementById('ch-scrittura').open = true; });
+    await apriImpostazioni(page);
     await page.fill('#ch-coppie', '1');
     await page.locator('#ch-coppie').dispatchEvent('change');
+    await tornaAiValori(page);
     await premi(page, 'bluetooth', 'invia');
     await esito(page, 'ok');
 
@@ -339,14 +345,17 @@ test('Controlla la chiavetta: avanzamento, confronto con la tabella (valori e im
     await page.click('#tab-barre');
     await page.fill('#corpo-tabella input[data-r="1"][data-c="1"]', '82,38');
     await page.click('#tab-chiavetta');
-    await page.evaluate(() => { document.getElementById('ch-scrittura').open = true; });
+    await apriImpostazioni(page);
     await page.fill('#ch-rit-inv', '300');
     await page.locator('#ch-rit-inv').dispatchEvent('change');
+    await tornaAiValori(page);
     await page.click('#btn-ch-controlla');
     assert.match(await esito(page, 'avviso'), /Diversi dalla tabella/);
     // di nuovo come prima: uguali
+    await apriImpostazioni(page);
     await page.fill('#ch-rit-inv', '30');
     await page.locator('#ch-rit-inv').dispatchEvent('change');
+    await tornaAiValori(page);
     await page.click('#btn-ch-controlla');
     assert.match(await esito(page, 'ok'), /Uguali/);
     assert.deepEqual(page.erroriJs, []);
@@ -362,7 +371,8 @@ test('Controlla la chiavetta: firmware vecchio, con o senza versione', { skip: s
     await scrivi(page, COPPIE);
     await page.click('#btn-ch-controlla');
     const vecchio = await esito(page, 'avviso');
-    assert.match(vecchio, /versione precedente: aggiornalo/);
+    assert.match(vecchio, /versione precedente: aggiornalo \(vedi Impostazioni, «Chiavetta» → «Firmware»\)/);
+    assert.equal(await page.locator('#esito-chiavetta a[href="#impostazioni"]').count(), 1, 'il link porta alle Impostazioni');
     assert.match(vecchio, /^Nessun valore caricato/, 'senza codice, nessuna riga "Chiavetta"');
     await page.click('#btn-ch-invia');
     assert.match(await esito(page, 'ok'), /^Chiavetta: 6 valori caricati/);

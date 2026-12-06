@@ -43,9 +43,13 @@ var AppChiavetta = (function () {
       return d.indexOf(stato().chMezzo) >= 0 ? stato().chMezzo : (d[0] || null);
     }
 
+    /* Gli esiti vanno vicino al pulsante premuto: Invia e Controlla nella scheda Chiavetta, il codice Bluetooth
+       nelle Impostazioni (docs/2026-12-06-pagina-impostazioni.md). */
+    var dove = 'esito-chiavetta';
     function esito(classe, html) {
-      $('esito-chiavetta').innerHTML = '<div class="messaggio ' + classe + '">' + html + '</div>';
+      $(dove).innerHTML = '<div class="messaggio ' + classe + '">' + html + '</div>';
     }
+    var FIRMWARE = '<a href="#impostazioni">Impostazioni</a>, «Chiavetta» → «Firmware»';
 
     function mostra() {
       var d = disponibili(), m = mezzo();
@@ -62,26 +66,24 @@ var AppChiavetta = (function () {
       $('ch-supporto').textContent = nota.join(' ');
       $('ch-supporto').hidden = !nota.length;
       $('ch-versione').textContent = Chiavetta.versionePubblicata() || 'non disponibile';
-      var s = stato();
-      $('ch-imp-riepilogo').textContent = 'pause ' + s.chRitCar + ' / ' + s.chRitInv + ' ms · ' +
-        (s.chCoppie ? s.chCoppie + (s.chCoppie === 1 ? ' coppia' : ' coppie') + ' per pressione' : 'tutte le coppie');
 
       var x = dati();
       $('btn-ch-invia').disabled = !!x.errore || occupata;
       $('btn-ch-controlla').disabled = occupata;
       if (occupata || esitoFisso) return;
-      if (x.errore) esito('avviso', esc(x.errore));
+      if (x.errore) $('esito-chiavetta').innerHTML = '<div class="messaggio avviso">' + esc(x.errore) + '</div>';
       else {
         $('esito-chiavetta').innerHTML = '<p class="nota">Pronti da inviare: ' + x.n / 2 + (x.n === 2 ? ' coppia' : ' coppie') +
           ' (' + x.n + ' valori), codice di controllo <b class="vis">' + x.crc + '</b>.</p>';
       }
     }
 
-    /* Collega, esegue "lavoro(collegamento)" e chiude. tipo: 'bluetooth' | 'cavo' */
-    function conChiavetta(tipo, cosa, lavoro) {
+    /* Collega, esegue "lavoro(collegamento)" e chiude. tipo: 'bluetooth' | 'cavo'; uscita: dove scrivere gli esiti */
+    function conChiavetta(tipo, cosa, lavoro, uscita) {
       if (occupata) return;
       occupata = true;
-      esitoFisso = true;
+      dove = uscita || 'esito-chiavetta';
+      if (dove === 'esito-chiavetta') esitoFisso = true;
       mostra();
       esito('avviso', tipo === 'cavo' ? 'Collegamento con il cavo…' : 'Collegamento Bluetooth…');
       var conn = null;
@@ -112,7 +114,7 @@ var AppChiavetta = (function () {
     function invia() {
       var tipo = mezzo(), x = dati();
       if (!tipo) return;
-      if (x.errore) { esitoFisso = true; esito('errore', esc(x.errore)); return; }
+      if (x.errore) { esitoFisso = true; dove = 'esito-chiavetta'; esito('errore', esc(x.errore)); return; }
       conChiavetta(tipo, 'Invio in corso', function (c) {
         return c.invia(Chiavetta.pacchetti(x.byte, tipo === 'cavo' ? 1024 : 180)).then(function (r) {
           if (r.tipo === 'ok' && r.crc === x.crc && r.n === x.n) {
@@ -147,10 +149,10 @@ var AppChiavetta = (function () {
       } else classe = 'avviso';
       var pubblicata = Chiavetta.versionePubblicata();
       if (!r.versione) {
-        righe.push('Firmware di una versione precedente: aggiornalo (vedi "Codice Bluetooth e firmware").');
+        righe.push('Firmware di una versione precedente: aggiornalo (vedi ' + FIRMWARE + ').');
         classe = 'avviso';
       } else if (pubblicata && Chiavetta.confrontaVersioni(r.versione, pubblicata) < 0) {
-        righe.push('Firmware ' + esc(r.versione) + ': è disponibile la ' + esc(pubblicata) + ', aggiornalo (vedi "Codice Bluetooth e firmware").');
+        righe.push('Firmware ' + esc(r.versione) + ': è disponibile la ' + esc(pubblicata) + ', aggiornalo (vedi ' + FIRMWARE + ').');
         classe = 'avviso';
       } else righe.push('Firmware ' + esc(r.versione) + '.');
       righe.push(r.bluetooth ? 'Bluetooth attivo.' : 'Bluetooth spento (codice non impostato).');
@@ -172,8 +174,7 @@ var AppChiavetta = (function () {
     function impostaCodice(spegni) {
       var valore = $('ch-codice').value.trim();
       if (!spegni && !/^\d{6}$/.test(valore)) {
-        esitoFisso = true;
-        esito('errore', 'Il codice deve avere 6 cifre.');
+        if (!occupata) { dove = 'esito-codice'; esito('errore', 'Il codice deve avere 6 cifre.'); }
         return;
       }
       var domanda = spegni
@@ -188,7 +189,7 @@ var AppChiavetta = (function () {
               ? 'Codice impostato. Scollega la chiavetta e ricollegala senza premere il pulsante; poi tieni premuto il pulsante 5 secondi e invia dal telefono: ti chiederà il codice.'
               : 'Bluetooth spento.');
           });
-        });
+        }, 'esito-codice');
       });
     }
 

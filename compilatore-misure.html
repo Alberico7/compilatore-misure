@@ -124,22 +124,27 @@ button:disabled { opacity: .45; cursor: default; }
 .pulsanti { display: flex; gap: 8px; flex-wrap: wrap; }
 .nota { color: var(--tenue); font-size: 15px; margin: 6px 0 12px; }
 kbd { border: 1px solid var(--bordo); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 14px; background: var(--campo); }
-#btn-tema { min-width: 44px; padding: 6px 10px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
-/* riquadri apribili con riepilogo (impostazioni) */
-details.riquadro { border: 1px solid var(--bordo); border-radius: 10px; background: var(--campo); margin-bottom: 12px; }
-details.riquadro > summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 12px;
-  padding: 10px 14px; min-height: 48px; font-weight: 600; }
-details.riquadro > summary::-webkit-details-marker { display: none; }
-details.riquadro > summary .cambia { color: var(--accento); white-space: nowrap; }
-details.riquadro > summary .cambia::after { content: " ▾"; }
-details.riquadro[open] > summary .cambia::after { content: " ▴"; }
-details.riquadro[open] > summary { border-bottom: 1px solid var(--bordo); }
-details.riquadro > :not(summary) { margin-left: 14px; margin-right: 14px; }
-details.riquadro > .impostazioni:first-of-type { margin-top: 12px; }
-details.riquadro > :last-child { margin-bottom: 14px; }
+/* tema e impostazioni: solo l'icona, a una tinta (docs/2026-12-06-icone-monocromatiche.md, docs/2026-12-06-pagina-impostazioni.md) */
+.testata-pulsanti { display: flex; }
+.testata-pulsanti > * + * { margin-left: 8px; }   /* margine e non gap: i browser vecchi (tablet KitKat) non conoscono gap nei flex */
+.testata-pulsanti button { min-width: 44px; padding: 6px 10px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+#btn-impostazioni[aria-pressed=true] { border-color: var(--accento); background: var(--accento-chiaro); color: var(--accento); }
 .azioni-valori { align-items: center; margin-bottom: 8px; }
-.voce-impostazioni { margin-top: 12px; }
-.metodi a { color: var(--accento); font-weight: 600; }
+.metodi a, .guida a, .gruppo-imp a { color: var(--accento); font-weight: 600; }
+
+/* pagina Impostazioni (docs/2026-12-06-pagina-impostazioni.md): prende il posto del contenuto, stesso file */
+.testa-impostazioni {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--sfondo);
+  padding: 8px 0; display: flex; align-items: center; border-bottom: 1px solid var(--bordo);
+}
+.testa-impostazioni h2 { margin: 0 0 0 12px; }
+#imp-torna { display: inline-flex; align-items: center; gap: 6px; padding-left: 10px; }
+.imp-intro { margin: 12px 0 0; }
+.gruppo-imp h3 { font-size: 18px; margin: 20px 0 8px; padding-top: 16px; border-top: 1px solid var(--riga); }
+.gruppo-imp h2 + .nota + h3, .gruppo-imp h2 + h3 { border-top: 0; padding-top: 0; margin-top: 8px; }
+.gruppo-imp .nota:last-child { margin-bottom: 0; }
+.gruppo-imp .impostazioni { margin-bottom: 8px; }
+#esito-codice:empty { display: none; }
 
 /* tabella */
 .contenitore-tabella { overflow-x: auto; }
@@ -197,7 +202,6 @@ table.misure input.avviso { border-color: var(--bordo-avviso); background: var(-
 #aggiunta-testa { width: 10em; max-width: 100%; }
 
 /* QR */
-.barra-qr { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: flex-end; margin-bottom: 14px; }
 .check { display: flex; gap: 8px; align-items: center; cursor: pointer; min-height: 44px; }
 .check input { width: 22px; height: 22px; }
 .navigazione { display: flex; align-items: center; gap: 12px; justify-content: center; margin: 8px 0; flex-wrap: wrap; }
@@ -229,11 +233,11 @@ textarea#prova:focus { outline: none; border-color: var(--accento); }
 .guida ol, .guida ul { padding-left: 22px; }
 .guida li { margin: 4px 0; }
 details summary { cursor: pointer; font-weight: 700; font-size: 18px; min-height: 44px; display: flex; align-items: center; }
-/* freccia sulle voci apribili (i riquadri "Cambia" hanno la loro): senza, sembrano titoli normali */
-details:not(.riquadro) > summary { list-style: none; }
-details:not(.riquadro) > summary::-webkit-details-marker { display: none; }
-details:not(.riquadro) > summary::before { content: "▶"; flex: none; width: 26px; font-size: 14px; color: var(--accento); }
-details:not(.riquadro)[open] > summary::before { content: "▼"; }
+/* freccia sulle voci apribili: senza, sembrano titoli normali */
+details > summary { list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before { content: "▶"; flex: none; width: 26px; font-size: 14px; color: var(--accento); }
+details[open] > summary::before { content: "▼"; }
 footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
 
 /* dettatura */
@@ -330,14 +334,15 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
 .riga-verifica .nota-avviso { grid-column: 2 / -1; font-size: 14px; font-weight: 600; color: var(--avviso); }
 
 .solo-stretto { display: none; }
-.solo-tocco { display: none; }
+/* la prova del lettore si fa con il lettore collegato al PC: sul telefono e sul tablet non c'è */
 @media (hover: none) and (pointer: coarse) {
-  #sez-prova, .solo-mouse { display: none !important; }
-  .solo-tocco { display: inline; }
+  #sez-prova { display: none !important; }
 }
 @media (max-width: 640px) {
   body { font-size: 16px; }
-  h1 { font-size: 24px; }
+  h1 { font-size: 22px; gap: 8px; }
+  h1 .logo { width: 34px; height: 34px; }   /* con tema e Impostazioni il titolo sta in una riga da 384 px */
+  header.testata { column-gap: 10px; }
   header.testata { padding-top: 12px; }
   .sottotitolo { display: none; }   /* sul telefono conta vedere subito la tabella */
   .azioni-valori > button { flex: none; }
@@ -367,7 +372,7 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
 @media print {
   :root { --sfondo: #fff; --carta: #fff; --testo: #000; --tenue: #333; --bordo: #999; --bordo-campo: #999; --accento: #000; --dato: #000; color-scheme: light; }
   body { font-size: 12pt; }
-  nav.indice, #sez-dati, #sez-prova, #sez-guida, .schede, .barra-qr, .pulsanti, footer, header.testata .sottotitolo, #btn-tema, .barra-mobile, .lettura, .nota, .velo, #imp-aggiunta { display: none !important; }
+  nav.indice, #sez-dati, #sez-guida, #impostazioni, .schede, .pulsanti, footer, header.testata .sottotitolo, .testata-pulsanti, .barra-mobile, .lettura, .nota, .velo { display: none !important; }
   section.blocco { border: 0; padding: 0; margin: 0; }
   .sicurezza { border: 1px solid #000; background: #fff; }
 }
@@ -380,52 +385,25 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
       <h1><img class="logo" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj4KICA8ZGVmcz4KICAgIDxjbGlwUGF0aCBpZD0iYmlyZCI+PGVsbGlwc2UgY3g9IjIxNSIgY3k9IjMwMCIgcng9IjEyNSIgcnk9IjExMCIvPjxjaXJjbGUgY3g9IjI4MCIgY3k9IjE5NSIgcj0iODAiLz48L2NsaXBQYXRoPgogIDwvZGVmcz4KICA8cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgcng9IjExMiIgZmlsbD0iIzI3NGU3NiIvPgogIDxnIHRyYW5zZm9ybT0idHJhbnNsYXRlKDMwIDIwKSBzY2FsZSgwLjg4KSI+CiAgPHBhdGggZD0iTTExMCAzMjAgTDMwIDM4NSBMNjIgNDA4IEwxNDAgMzUwIFoiIGZpbGw9IiM1ZjRkM2EiLz4KICA8ZyBjbGlwLXBhdGg9InVybCgjYmlyZCkiPgogICAgPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIGZpbGw9IiM4YTc0NTciLz4KICAgIDxlbGxpcHNlIGN4PSIyOTAiIGN5PSIyNTciIHJ4PSI5MiIgcnk9IjEwOCIgZmlsbD0iI2UwNmEzMCIvPgogICAgPGVsbGlwc2UgY3g9IjI0MCIgY3k9IjM4NSIgcng9IjExMCIgcnk9IjU1IiBmaWxsPSIjZjFlNmQyIi8+CiAgPC9nPgogIDxlbGxpcHNlIGN4PSIxODAiIGN5PSIzMDAiIHJ4PSI4NSIgcnk9IjU1IiB0cmFuc2Zvcm09InJvdGF0ZSgtMTggMTgwIDMwMCkiIGZpbGw9IiM2ZjVjNDUiLz4KICA8Y2lyY2xlIGN4PSIzMDgiIGN5PSIxODEiIHI9IjEzIiBmaWxsPSIjMWYxYTE2Ii8+PGNpcmNsZSBjeD0iMzEyIiBjeT0iMTc2IiByPSI0LjUiIGZpbGw9IiNmZmYiLz4KICA8cGF0aCBkPSJNMzUyIDE5MSBMMzk4IDIwNSBMMzUyIDIxOSBaIiBmaWxsPSIjM2EyZjI1Ii8+CiAgPGcgc3Ryb2tlPSIjM2EyZjI1IiBzdHJva2Utd2lkdGg9IjEwIiBzdHJva2UtbGluZWNhcD0icm91bmQiPjxwYXRoIGQ9Ik0yMDUgNDA1IEwyMDAgNDUwIi8+PHBhdGggZD0iTTI0NSA0MDUgTDI0OCA0NTAiLz48L2c+CiAgPGcgdHJhbnNmb3JtPSJyb3RhdGUoMTQgNDMwIDIzNSkiPjxyZWN0IHg9IjM4MiIgeT0iMTkzIiB3aWR0aD0iMTA0IiBoZWlnaHQ9IjY2IiByeD0iMTAiIGZpbGw9IiNmZmYiIHN0cm9rZT0iIzJlMmMyOSIgc3Ryb2tlLXdpZHRoPSI2Ii8+CiAgICA8cGF0aCBkPSJNMzk4IDI0NiBMNDM4IDI0NiBNMzk4IDI0NiBMNDI4IDIxMCIgc3Ryb2tlPSIjMmUyYzI5IiBzdHJva2Utd2lkdGg9IjciIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIvPgogICAgPHBhdGggZD0iTTQxNiAyNDYgQTE4IDE4IDAgMCAwIDQwOSAyMzIiIHN0cm9rZT0iI2UwNmEzMCIgc3Ryb2tlLXdpZHRoPSI1IiBmaWxsPSJub25lIi8+CiAgICA8cGF0aCBkPSJNNDY2IDIwNCBMNDY2IDI0OCBNNDU3IDIxNCBMNDY2IDIwNCBMNDc1IDIxNCBNNDU3IDIzOCBMNDY2IDI0OCBMNDc1IDIzOCIgc3Ryb2tlPSIjMmUyYzI5IiBzdHJva2Utd2lkdGg9IjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZmlsbD0ibm9uZSIvPgogIDwvZz4KICA8L2c+Cjwvc3ZnPgo=" alt="" width="40" height="40"><span>Compilatore misure</span></h1>
       <p class="sottotitolo">Gradi e Dati per la maschera della macchina, letti con il lettore di codici in modalità tastiera.</p>
     </div>
-    <button type="button" id="btn-tema" aria-pressed="false"></button>
+    <div class="testata-pulsanti">
+      <button type="button" id="btn-impostazioni" aria-pressed="false" aria-label="Impostazioni" title="Impostazioni" aria-controls="impostazioni"><svg class="icona" data-icona="ingranaggio" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10.07 5.27L10.33 2.55L13.67 2.55L13.93 5.27A7 7 0 0 1 15.39 5.88L17.51 4.14L19.86 6.49L18.12 8.61A7 7 0 0 1 18.73 10.07L21.45 10.33L21.45 13.67L18.73 13.93A7 7 0 0 1 18.12 15.39L19.86 17.51L17.51 19.86L15.39 18.12A7 7 0 0 1 13.93 18.73L13.67 21.45L10.33 21.45L10.07 18.73A7 7 0 0 1 8.61 18.12L6.49 19.86L4.14 17.51L5.88 15.39A7 7 0 0 1 5.27 13.93L2.55 13.67L2.55 10.33L5.27 10.07A7 7 0 0 1 5.88 8.61L4.14 6.49L6.49 4.14L8.61 5.88A7 7 0 0 1 10.07 5.27Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      <button type="button" id="btn-tema" aria-pressed="false"></button>
+    </div>
     <div class="sicurezza" role="note">
       <strong>Sicurezza:</strong> prima di avviare la tastatura controlla sempre i valori sullo schermo della macchina.
     </div>
   </header>
 
+  <main id="principale">
   <nav class="indice" aria-label="Sezioni">
     <a href="#sez-dati"><span class="solo-largo">1 · Valori</span><span class="solo-stretto">1 Valori</span></a>
     <a href="#sez-codici"><span class="solo-largo">2 · In macchina</span><span class="solo-stretto">2 Macchina</span></a>
-    <a href="#sez-prova" class="solo-mouse"><span class="solo-largo">3 · Prova del lettore</span><span class="solo-stretto">3 Prova</span></a>
-    <a href="#sez-guida"><span class="solo-mouse"><span class="solo-largo">4 · Guida</span><span class="solo-stretto">4 Guida</span></span><span class="solo-tocco"><span class="solo-largo">3 · Guida</span><span class="solo-stretto">3 Guida</span></span></a>
+    <a href="#sez-guida"><span class="solo-largo">3 · Guida</span><span class="solo-stretto">3 Guida</span></a>
   </nav>
 
   <!-- 1. VALORI -->
   <section class="blocco" id="sez-dati">
     <h2><span class="num">1</span>Valori</h2>
-    <details class="riquadro" id="imp-valori">
-      <summary><span id="imp-riepilogo"></span><span class="cambia">Cambia</span></summary>
-      <div class="impostazioni">
-        <fieldset>
-          <legend>Come scrivi i valori</legend>
-          <div class="radio">
-            <label><input type="radio" name="modo" id="modo-separatore" value="separatore"> Con separatore (20.00 o 20,00)</label>
-            <label><input type="radio" name="modo" id="modo-macchina" value="macchina"> Come in macchina (2000)</label>
-          </div>
-        </fieldset>
-        <label class="campo"><span>Decimali gradi</span><input type="number" class="piccolo" id="dec-gra" min="0" max="6" step="1" inputmode="numeric"></label>
-        <label class="campo"><span>Decimali dati</span><input type="number" class="piccolo" id="dec-dat" min="0" max="6" step="1" inputmode="numeric"></label>
-        <label class="check"><input type="checkbox" id="barra-segno"> Tasto ± nella barra del telefono</label>
-      </div>
-      <div class="impostazioni voce-impostazioni" id="voce-impostazioni" hidden>
-        <label class="campo"><span>Dettatura</span>
-          <select id="voce-modo">
-            <option value="premi">Un valore: tieni premuto</option>
-            <option value="continuo">Più valori: tocca per iniziare</option>
-          </select>
-        </label>
-        <label class="campo" id="campo-separatore"><span>Fine di ogni valore</span>
-          <select id="voce-separatore">
-            <option value="pausa">Una pausa</option>
-            <option value="avanti">La parola "avanti"</option>
-          </select>
-        </label>
-        <label class="check"><input type="checkbox" id="voce-prepara"> Prepara la dettatura all'apertura</label>
-      </div>
-    </details>
     <div class="pulsanti azioni-valori">
       <div class="voce" id="voce" hidden>
         <button type="button" class="voce-btn" id="btn-voce"><svg class="icona" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg> <span id="btn-voce-testo">Detta</span></button>
@@ -473,16 +451,6 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
   <section class="blocco" id="sez-codici">
     <h2><span class="num">2</span>In macchina: chiavetta o codici</h2>
     <div class="nome-programma" id="nome-programma"></div>
-    <!-- docs/2026-11-24-aggiunta-affilatura-impostabile.md -->
-    <details class="riquadro" id="imp-aggiunta">
-      <summary><span id="aggiunta-riepilogo"></span><span class="cambia">Cambia</span></summary>
-      <div class="impostazioni">
-        <label class="campo"><span>Aggiunta per l'affilatura in testa</span>
-          <input type="text" id="aggiunta-testa" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-      </div>
-      <div id="avviso-aggiunta"></div>
-      <p class="nota">Il secondo codice è il nome del programma con questa aggiunta in fondo. Lasciala vuota se non serve il secondo codice.</p>
-    </details>
     <div class="schede" role="tablist">
       <button type="button" role="tab" id="tab-chiavetta" data-scheda="chiavetta">Chiavetta</button>
       <button type="button" role="tab" id="tab-barre" data-scheda="barre">Codici a barre</button>
@@ -502,15 +470,6 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
 
     <div id="pannello-qr" role="tabpanel" hidden>
       <p class="nota">Per il <b>lettore 2D</b>: più coppie in ogni codice.</p>
-      <div class="barra-qr">
-        <label class="campo"><span>Coppie per blocco</span>
-          <select id="coppie-blocco">
-            <option value="5">5</option><option value="10">10</option><option value="20">20</option><option value="25">25</option><option value="50">50</option>
-          </select>
-        </label>
-        <label class="check"><input type="checkbox" id="invio-finale"> Aggiungi INVIO finale nel QR</label>
-      </div>
-      <p class="nota">Lascia <b>disattivato</b> "INVIO finale" se il lettore aggiunge già l'INVIO dopo ogni lettura: altrimenti l'INVIO è doppio e in macchina si salta un campo.</p>
       <div id="uscita-qr"></div>
     </div>
 
@@ -529,55 +488,15 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
       </div>
       <p class="nota" id="ch-supporto"></p>
       <div id="esito-chiavetta" aria-live="polite"></div>
-      <details class="riquadro" id="ch-scrittura">
-        <summary><span>Impostazioni di scrittura: <span id="ch-imp-riepilogo"></span></span><span class="cambia">Cambia</span></summary>
-        <div class="impostazioni">
-          <label class="campo"><span>Pausa tra i tasti (ms)</span><input type="number" class="piccolo" id="ch-rit-car" min="1" max="1000" step="1" inputmode="numeric"></label>
-          <label class="campo"><span>Pausa dopo INVIO (ms)</span><input type="number" class="piccolo" id="ch-rit-inv" min="0" max="5000" step="10" inputmode="numeric"></label>
-          <label class="campo"><span>Coppie per pressione (0 = tutte)</span><input type="number" class="piccolo" id="ch-coppie" min="0" max="500" step="1" inputmode="numeric"></label>
-        </div>
-        <p class="nota">Se la maschera perde caratteri, aumenta la pausa tra i tasti; se salta un campo, la pausa dopo INVIO. Con le coppie per pressione ogni pressione del pulsante scrive solo quelle (per le maschere a pagine).</p>
-      </details>
-      <details class="ch-avanzate">
-        <summary>Codice Bluetooth e firmware</summary>
-        <p class="nota">Il codice di abbinamento (6 cifre) si imposta <b>solo con il cavo</b>: collega la chiavetta tenendo premuto il pulsante. Annotalo: il telefono lo chiede la prima volta. Cambiandolo si cancellano gli abbinamenti. Il sito non lo salva.</p>
-        <div class="impostazioni">
-          <label class="campo"><span>Codice (6 cifre)</span><input type="text" class="piccolo" id="ch-codice" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
-          <div class="pulsanti">
-            <button type="button" id="btn-ch-genera">Genera</button>
-            <button type="button" id="btn-ch-codice">Imposta con il cavo</button>
-            <button type="button" class="pericolo" id="btn-ch-spegni">Spegni Bluetooth</button>
-          </div>
-        </div>
-        <p class="nota">Firmware per il Pico 2 W: <a href="https://alberico7.github.io/compilatore-misure/chiavetta.uf2" download>scarica chiavetta.uf2</a> (versione <b id="ch-versione"></b>).
-          Per installarlo tieni premuto <b>BOOTSEL</b> sul Pico, collegalo al PC e copia il file nell'unità <b>RP2350</b> che compare.
-          Collegamenti e istruzioni complete: <a href="https://github.com/Alberico7/compilatore-misure/blob/main/chiavetta/LEGGIMI.md" target="_blank" rel="noopener">LEGGIMI della chiavetta</a>. Il firmware contiene componenti di terze parti: <a href="https://alberico7.github.io/compilatore-misure/chiavetta-licenze.txt" target="_blank" rel="noopener">licenze</a>.</p>
-      </details>
     </div>
   </section>
-
-  <!-- 3. PROVA -->
-  <section class="blocco" id="sez-prova">
-    <h2><span class="num">3</span>Prova del lettore</h2>
-    <p class="nota">Collega il lettore a <b>questo PC</b>, clicca nella casella e leggi i codici: lo strumento confronta quello che arriva con i valori attesi.
-      La prova vale per la macchina solo se il layout di tastiera di questo PC è uguale a quello della macchina.</p>
-    <div class="impostazioni" id="prova-scelte">
-      <label class="campo"><span>Confronta con</span>
-        <select id="confronto"></select>
-      </label>
-      <div class="pulsanti"><button type="button" id="btn-svuota-prova">Svuota prova</button></div>
-    </div>
-    <textarea id="prova" spellcheck="false" autocomplete="off" placeholder="Clicca qui e leggi i codici con il lettore…"></textarea>
-    <div id="esito-prova" aria-live="polite"></div>
-  </section>
-
-  <!-- 4. GUIDA -->
+  <!-- 3. GUIDA -->
   <section class="blocco guida" id="sez-guida">
-    <h2><span class="num"><span class="solo-mouse">4</span><span class="solo-tocco">3</span></span>Guida</h2>
+    <h2><span class="num">3</span>Guida</h2>
     <details open>
       <summary>Come si usa</summary>
       <ol>
-        <li>Nel riquadro in alto (<b>Cambia</b>) scegli come scrivi i valori: <b>con separatore</b> (20.00 o 20,00) oppure <b>come in macchina</b> (2000, senza punto), e i decimali di gradi e dati come in macchina. Si sceglie una volta: poi resta il riepilogo.</li>
+        <li>Nelle <a href="#impostazioni">Impostazioni</a> (l'ingranaggio in alto) scegli come scrivi i valori: <b>con separatore</b> (20.00 o 20,00) oppure <b>come in macchina</b> (2000, senza punto), e i decimali di gradi e dati come in macchina. Si sceglie una volta.</li>
         <li>Se cambi i decimali con i valori già scritti, i valori restano gli stessi. Togliendo decimali, le cifre in più in fondo si cancellano, senza arrotondare: da 2 a 1 decimale, 20,55 diventa 20,5. Un messaggio dice quanti valori sono cambiati.</li>
         <li>Scrivi i valori nella tabella oppure incolla due colonne da Excel: quando l'ultima riga ha grado e dato, sotto ne compare una nuova vuota. Le righe vuote in fondo non contano; per ricominciare da capo usa <b>Svuota tutto</b>. Sotto ogni casella vedi il valore come apparirà in macchina: controllalo.</li>
         <li>Come sul foglio, dei dati basta scrivere la <b>prima divisione</b>: poi scrivi solo i gradi (grado, <kbd>Invio</kbd>, <kbd>Invio</kbd>; con la voce "avanti" dopo il grado) e le caselle vuote ripetono la divisione in ordine, ricominciando dal primo dato. Il dato riempito si vede in grigio, con ↻ dove la divisione ricomincia. Se l'ultima divisione è incompleta i codici non escono: controlla i gradi e i dati.</li>
@@ -597,7 +516,7 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
         <li>In macchina collega la chiavetta <b>senza</b> premere il pulsante: è una tastiera e basta. Metti il cursore su <b>Grado 1</b> e premi il pulsante: dopo mezzo secondo scrive.</li>
         <li>Con i tre tasti, facoltativi: <b>Ferma</b> si ferma dopo il valore in corso, <b>Ricomincia</b> torna alla prima coppia.</li>
         <li><b>Controlla la chiavetta</b> dice cosa contiene, a che punto è e se i valori sono uguali alla tabella. Via Bluetooth funziona anche con la chiavetta collegata alla macchina e non fa partire nessun tasto.</li>
-        <li>Prima volta col Bluetooth: imposta il codice con il cavo, poi tieni premuto il pulsante <b>5 secondi</b> (doppio lampo) e invia dal telefono entro un minuto: il telefono chiede il codice. Si ricorda un solo telefono.</li>
+        <li>Prima volta col Bluetooth: imposta il codice con il cavo (nelle <a href="#impostazioni">Impostazioni</a>, «Chiavetta»), poi tieni premuto il pulsante <b>5 secondi</b> (doppio lampo) e invia dal telefono entro un minuto: il telefono chiede il codice. Si ricorda un solo telefono.</li>
         <li>Più chiavette: ognuna ha un codice di 4 caratteri nel nome (<b>Chiavetta misure 3F2A</b>), che il sito mostra dopo Invia e Controlla. Scrivilo sul case.</li>
         <li>La chiavetta manda solo cifre, il "−" del tastierino numerico e INVIO: funziona con layout tedesco, italiano e inglese.</li>
         <li><b>Controlla tutti i valori sullo schermo della macchina prima di avviare la tastatura.</b></li>
@@ -610,7 +529,7 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
       <summary>Da smartphone</summary>
       <ul>
         <li>Un tocco su una casella la sceglie, senza aprire la tastiera: così si può dettare con <svg class="icona icona-testo" viewBox="0 0 24 24" role="img" aria-label="microfono" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg>. Per scrivere a mano tocca la stessa casella <b>una seconda volta</b>: si apre la tastiera.</li>
-        <li>Per scrivere: scrivi il numero e premi <b>▶</b> nella barra in basso (fa come INVIO). <b>◀</b> torna alla casella prima, <b>▲</b> e <b>▼</b> vanno alla casella sopra e sotto nella stessa colonna. Per scrivere valori negativi puoi aggiungere il tasto <b>±</b>: in «Valori», tocca «Cambia». I tasti lasciano la tastiera com'è: se è chiusa non la aprono. La barra resta sopra la tastiera.</li>
+        <li>Per scrivere: scrivi il numero e premi <b>▶</b> nella barra in basso (fa come INVIO). <b>◀</b> torna alla casella prima, <b>▲</b> e <b>▼</b> vanno alla casella sopra e sotto nella stessa colonna. Per scrivere valori negativi puoi aggiungere il tasto <b>±</b> nelle <a href="#impostazioni">Impostazioni</a>. I tasti lasciano la tastiera com'è: se è chiusa non la aprono. La barra resta sopra la tastiera.</li>
         <li>Per leggere i codici dal telefono in macchina: <b>Leggi uno alla volta</b>. Un codice per schermata, con <b>Successivo</b> o scorrendo col dito. Se lo schermo si spegne, riparti da dove eri.</li>
         <li>Luminosità dello schermo al massimo, telefono fermo e dritto davanti al lettore.</li>
         <li>Alcuni lettori 1D <b>laser</b> non leggono da uno schermo; quelli a fotocamera ("imager") sì. Provalo prima con il vostro lettore.</li>
@@ -620,7 +539,7 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
     <details>
       <summary>Liste salvate</summary>
       <ul>
-        <li>Sopra la tabella scrivi il <b>nome del programma</b>: in cima alla sezione 2 compaiono subito il suo <b>codice a barre</b> e quello del programma per l'<b>affilatura in testa</b> (il nome con l'aggiunta in fondo, di solito ".t": si cambia sotto i codici). In macchina, nella pagina del caricatore, metti il cursore sul campo giusto e leggi il codice. Il nome può avere lettere senza accento, cifre, spazio e segni come - . / _, fino a 40 caratteri.</li>
+        <li>Sopra la tabella scrivi il <b>nome del programma</b>: in cima alla sezione 2 compaiono subito il suo <b>codice a barre</b> e quello del programma per l'<b>affilatura in testa</b> (il nome con l'aggiunta in fondo, di solito ".t": si cambia nelle <a href="#impostazioni">Impostazioni</a>). In macchina, nella pagina del caricatore, metti il cursore sul campo giusto e leggi il codice. Il nome può avere lettere senza accento, cifre, spazio e segni come - . / _, fino a 40 caratteri.</li>
         <li><b>Salva</b>, accanto al nome, salva la tabella come lista con quel nome. Dice <b>✓ Salvata</b> quando è tutto salvato; si riaccende appena cambi un valore o il nome. Con le coppie si salvano anche il modo di scrivere i valori e i decimali.</li>
         <li><b>Apri</b>, accanto a Salva, mostra le liste salvate: un tocco sul nome la apre. Lì ci sono anche <b>Salva come…</b>, che salva con un nome nuovo, ed <b>Elimina</b>.</li>
         <li><b>Esporta</b> scarica tutte le liste in un file; <b>Importa</b> le aggiunge su un altro dispositivo, senza cancellare niente. Le liste stanno nella memoria del browser: esportale ogni tanto, come copia di sicurezza.</li>
@@ -640,11 +559,11 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
       <ul>
         <li>Funziona sul sito (non aprendo il file dal PC). La prima volta chiede di scaricare il riconoscimento vocale (circa 50 MB, una volta sola) e il permesso del microfono. L'audio non esce dal dispositivo.</li>
         <li><b>Un valore: tieni premuto</b> <svg class="icona icona-testo" viewBox="0 0 24 24" role="img" aria-label="microfono" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg> (sul PC anche la barra spaziatrice nella tabella), di' il valore, lascia: il valore va nella casella e si passa alla successiva. Ogni pressione scrive un numero solo: se il sito ne sente due, non scrive niente e chiede di ridettare.</li>
-        <li><b>Più valori: tocca</b> <svg class="icona icona-testo" viewBox="0 0 24 24" role="img" aria-label="microfono" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg> una volta e detta i valori uno dopo l'altro. Ogni valore finisce con <b>una pausa</b> oppure con la parola <b>"avanti"</b> (impostazione nel riquadro <b>Cambia</b>). Tocca di nuovo <svg class="icona icona-testo" viewBox="0 0 24 24" role="img" aria-label="microfono" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg> o di' "stop" per finire. Le righe si aggiungono da sole.</li>
+        <li><b>Più valori: tocca</b> <svg class="icona icona-testo" viewBox="0 0 24 24" role="img" aria-label="microfono" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg> una volta e detta i valori uno dopo l'altro. Ogni valore finisce con <b>una pausa</b> oppure con la parola <b>"avanti"</b> (si sceglie nelle <a href="#impostazioni">Impostazioni</a>). Tocca di nuovo <svg class="icona icona-testo" viewBox="0 0 24 24" role="img" aria-label="microfono" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg> o di' "stop" per finire. Le righe si aggiungono da sole.</li>
         <li>Come dire i numeri: "duecentoquattordici virgola nove quattro" → 214,94; "zero virgola zero cinque" → 0,05; "meno uno virgola cinque" → -1,5; "due e settanta" → 270.</li>
         <li>Comandi: "correggi" (svuota il valore appena dettato e ci torna), "indietro", "cancella", "riga dodici", "stop".</li>
         <li>Con la pausa come fine del valore, non fermarti a metà numero: "duecento … quattordici" diventerebbero due valori. Controlla sempre "Capito: …" e l'anteprima sotto le caselle.</li>
-        <li>Il riconoscimento vocale si carica al primo tocco su <svg class="icona icona-testo" viewBox="0 0 24 24" role="img" aria-label="microfono" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg>: quella volta servono alcuni secondi. Occupa molta memoria, per questo non si prepara da solo all'apertura. Se il telefono ha memoria in abbondanza, metti la spunta a <b>Prepara la dettatura all'apertura</b>, nel riquadro <b>Cambia</b>: toccando <svg class="icona icona-testo" viewBox="0 0 24 24" role="img" aria-label="microfono" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg> partirà subito. Il microfono si accende solo toccando <svg class="icona icona-testo" viewBox="0 0 24 24" role="img" aria-label="microfono" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg>.</li>
+        <li>Il riconoscimento vocale si carica al primo tocco su <svg class="icona icona-testo" viewBox="0 0 24 24" role="img" aria-label="microfono" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg>: quella volta servono alcuni secondi. Occupa molta memoria, per questo non si prepara da solo all'apertura. Se il telefono ha memoria in abbondanza, metti la spunta a <b>Prepara la dettatura all'apertura</b>, nelle <a href="#impostazioni">Impostazioni</a>: toccando <svg class="icona icona-testo" viewBox="0 0 24 24" role="img" aria-label="microfono" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg> partirà subito. Il microfono si accende solo toccando <svg class="icona icona-testo" viewBox="0 0 24 24" role="img" aria-label="microfono" focusable="false"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg>.</li>
         <li>Su Vanadium (GrapheneOS), se il riconoscimento è lento, attiva "JavaScript JIT" per questo sito nelle impostazioni del sito.</li>
       </ul>
     </details>
@@ -655,7 +574,7 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
         <li><b>Layout di tastiera uguale a quello della macchina</b> (probabilmente tedesco). Le cifre di solito arrivano giuste con qualsiasi layout, il segno meno no.</li>
         <li><b>QR:</b> attiva l'invio dei caratteri di controllo (<i>Function key emulation</i> o simile), altrimenti il CR dentro il QR non diventa INVIO e i valori arrivano attaccati.</li>
         <li>Se la maschera <b>perde caratteri</b>, imposta un ritardo tra i caratteri (<i>inter-character delay</i>) sul lettore.</li>
-        <li>Prima di andare in macchina fai la <b>Prova del lettore</b> (sezione 3) su questo PC.</li>
+        <li>Prima di andare in macchina fai la <b>Prova del lettore</b> su questo PC, in fondo alle <a href="#impostazioni">Impostazioni</a>.</li>
       </ul>
     </details>
     <details>
@@ -667,6 +586,114 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
       </ul>
     </details>
   </section>
+  </main>
+
+  <!-- IMPOSTAZIONI (docs/2026-12-06-pagina-impostazioni.md): stessa pagina, si apre con l'ingranaggio o con #impostazioni -->
+  <main id="impostazioni" aria-labelledby="titolo-impostazioni" hidden>
+    <div class="testa-impostazioni">
+      <button type="button" id="imp-torna"><svg class="icona" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 12H5"/><path d="M11 6l-6 6 6 6"/></svg> Torna ai valori</button>
+      <h2 id="titolo-impostazioni">Impostazioni</h2>
+    </div>
+    <p class="nota imp-intro">Le scelte si salvano da sole su questo dispositivo.</p>
+
+    <section class="blocco gruppo-imp" id="imp-valori" aria-labelledby="titolo-imp-valori">
+      <h2 id="titolo-imp-valori">Valori</h2>
+      <p class="nota">Come scrivi i valori nella tabella, con i decimali della macchina.</p>
+      <div class="impostazioni">
+        <fieldset>
+          <legend>Come scrivi i valori</legend>
+          <div class="radio">
+            <label><input type="radio" name="modo" id="modo-separatore" value="separatore"> Con separatore (20.00 o 20,00)</label>
+            <label><input type="radio" name="modo" id="modo-macchina" value="macchina"> Come in macchina (2000)</label>
+          </div>
+        </fieldset>
+        <label class="campo"><span>Decimali gradi</span><input type="number" class="piccolo" id="dec-gra" min="0" max="6" step="1" inputmode="numeric"></label>
+        <label class="campo"><span>Decimali dati</span><input type="number" class="piccolo" id="dec-dat" min="0" max="6" step="1" inputmode="numeric"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="barra-segno"> Tasto ± nella barra del telefono, per i valori negativi</label>
+    </section>
+
+    <section class="blocco gruppo-imp" id="voce-impostazioni" aria-labelledby="titolo-imp-voce" hidden>
+      <h2 id="titolo-imp-voce">Dettatura</h2>
+      <div class="impostazioni">
+        <label class="campo"><span>Modo</span>
+          <select id="voce-modo">
+            <option value="premi">Un valore: tieni premuto</option>
+            <option value="continuo">Più valori: tocca per iniziare</option>
+          </select>
+        </label>
+        <label class="campo" id="campo-separatore"><span>Fine di ogni valore</span>
+          <select id="voce-separatore">
+            <option value="pausa">Una pausa</option>
+            <option value="avanti">La parola "avanti"</option>
+          </select>
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="voce-prepara"> Prepara la dettatura all'apertura</label>
+      <p class="nota">Il riconoscimento vocale occupa molta memoria: preparalo all'apertura solo se il telefono ne ha in abbondanza.</p>
+    </section>
+
+    <section class="blocco gruppo-imp" id="imp-codici" aria-labelledby="titolo-imp-codici">
+      <h2 id="titolo-imp-codici">Codici a barre e QR</h2>
+      <h3>Affilatura in testa</h3>
+      <div class="impostazioni">
+        <label class="campo"><span>Aggiunta al nome del programma</span>
+          <input type="text" id="aggiunta-testa" maxlength="10" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      </div>
+      <div id="avviso-aggiunta"></div>
+      <p class="nota">Il secondo codice del programma è il nome con questa aggiunta in fondo (di solito ".t"). Lasciala vuota se non serve il secondo codice.</p>
+      <h3>QR</h3>
+      <div class="impostazioni">
+        <label class="campo"><span>Coppie per blocco</span>
+          <select id="coppie-blocco">
+            <option value="5">5</option><option value="10">10</option><option value="20">20</option><option value="25">25</option><option value="50">50</option>
+          </select>
+        </label>
+      </div>
+      <label class="check"><input type="checkbox" id="invio-finale"> Aggiungi INVIO finale nel QR</label>
+      <p class="nota">Lascia <b>disattivato</b> "INVIO finale" se il lettore aggiunge già l'INVIO dopo ogni lettura: altrimenti l'INVIO è doppio e in macchina si salta un campo.</p>
+    </section>
+
+    <section class="blocco gruppo-imp" id="imp-chiavetta" aria-labelledby="titolo-imp-chiavetta">
+      <h2 id="titolo-imp-chiavetta">Chiavetta</h2>
+      <h3>Scrittura in macchina</h3>
+      <div class="impostazioni">
+        <label class="campo"><span>Pausa tra i tasti (ms)</span><input type="number" class="piccolo" id="ch-rit-car" min="1" max="1000" step="1" inputmode="numeric"></label>
+        <label class="campo"><span>Pausa dopo INVIO (ms)</span><input type="number" class="piccolo" id="ch-rit-inv" min="0" max="5000" step="10" inputmode="numeric"></label>
+        <label class="campo"><span>Coppie per pressione (0 = tutte)</span><input type="number" class="piccolo" id="ch-coppie" min="0" max="500" step="1" inputmode="numeric"></label>
+      </div>
+      <p class="nota">Se la maschera perde caratteri, aumenta la pausa tra i tasti; se salta un campo, la pausa dopo INVIO. Con le coppie per pressione ogni pressione del pulsante scrive solo quelle (per le maschere a pagine). Valgono dal prossimo <b>Invia i valori</b>.</p>
+      <h3 id="titolo-codice-bt">Codice Bluetooth</h3>
+      <p class="nota">Il codice di abbinamento (6 cifre) si imposta <b>solo con il cavo</b>: collega la chiavetta tenendo premuto il pulsante. Annotalo: il telefono lo chiede la prima volta. Cambiandolo si cancellano gli abbinamenti. Il sito non lo salva.</p>
+      <div class="impostazioni">
+        <label class="campo"><span>Codice (6 cifre)</span><input type="text" class="piccolo" id="ch-codice" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
+        <div class="pulsanti">
+          <button type="button" id="btn-ch-genera">Genera</button>
+          <button type="button" id="btn-ch-codice">Imposta con il cavo</button>
+          <button type="button" class="pericolo" id="btn-ch-spegni">Spegni Bluetooth</button>
+        </div>
+      </div>
+      <div id="esito-codice" aria-live="polite"></div>
+      <h3 id="titolo-firmware">Firmware</h3>
+      <p class="nota">Firmware per il Pico 2 W: <a href="https://alberico7.github.io/compilatore-misure/chiavetta.uf2" download>scarica chiavetta.uf2</a> (versione <b id="ch-versione"></b>).
+          Per installarlo tieni premuto <b>BOOTSEL</b> sul Pico, collegalo al PC e copia il file nell'unità <b>RP2350</b> che compare.
+          Collegamenti e istruzioni complete: <a href="https://github.com/Alberico7/compilatore-misure/blob/main/chiavetta/LEGGIMI.md" target="_blank" rel="noopener">LEGGIMI della chiavetta</a>. Il firmware contiene componenti di terze parti: <a href="https://alberico7.github.io/compilatore-misure/chiavetta-licenze.txt" target="_blank" rel="noopener">licenze</a>.</p>
+    </section>
+
+    <section class="blocco gruppo-imp" id="sez-prova" aria-labelledby="titolo-imp-prova">
+      <h2 id="titolo-imp-prova">Prova del lettore</h2>
+      <p class="nota">Collega il lettore a <b>questo PC</b>, clicca nella casella e leggi i codici: lo strumento confronta quello che arriva con i valori attesi.
+        La prova vale per la macchina solo se il layout di tastiera di questo PC è uguale a quello della macchina.</p>
+      <div class="impostazioni" id="prova-scelte">
+        <label class="campo"><span>Confronta con</span>
+          <select id="confronto"></select>
+        </label>
+        <div class="pulsanti"><button type="button" id="btn-svuota-prova">Svuota prova</button></div>
+      </div>
+      <textarea id="prova" spellcheck="false" autocomplete="off" placeholder="Clicca qui e leggi i codici con il lettore…"></textarea>
+      <div id="esito-prova" aria-live="polite"></div>
+    </section>
+  </main>
 
   <footer>
     © 2026 Andrea Carletti · Licenza PolyForm Noncommercial 1.0.0: solo uso non commerciale.
@@ -4263,9 +4290,13 @@ var AppChiavetta = (function () {
       return d.indexOf(stato().chMezzo) >= 0 ? stato().chMezzo : (d[0] || null);
     }
 
+    /* Gli esiti vanno vicino al pulsante premuto: Invia e Controlla nella scheda Chiavetta, il codice Bluetooth
+       nelle Impostazioni (docs/2026-12-06-pagina-impostazioni.md). */
+    var dove = 'esito-chiavetta';
     function esito(classe, html) {
-      $('esito-chiavetta').innerHTML = '<div class="messaggio ' + classe + '">' + html + '</div>';
+      $(dove).innerHTML = '<div class="messaggio ' + classe + '">' + html + '</div>';
     }
+    var FIRMWARE = '<a href="#impostazioni">Impostazioni</a>, «Chiavetta» → «Firmware»';
 
     function mostra() {
       var d = disponibili(), m = mezzo();
@@ -4282,26 +4313,24 @@ var AppChiavetta = (function () {
       $('ch-supporto').textContent = nota.join(' ');
       $('ch-supporto').hidden = !nota.length;
       $('ch-versione').textContent = Chiavetta.versionePubblicata() || 'non disponibile';
-      var s = stato();
-      $('ch-imp-riepilogo').textContent = 'pause ' + s.chRitCar + ' / ' + s.chRitInv + ' ms · ' +
-        (s.chCoppie ? s.chCoppie + (s.chCoppie === 1 ? ' coppia' : ' coppie') + ' per pressione' : 'tutte le coppie');
 
       var x = dati();
       $('btn-ch-invia').disabled = !!x.errore || occupata;
       $('btn-ch-controlla').disabled = occupata;
       if (occupata || esitoFisso) return;
-      if (x.errore) esito('avviso', esc(x.errore));
+      if (x.errore) $('esito-chiavetta').innerHTML = '<div class="messaggio avviso">' + esc(x.errore) + '</div>';
       else {
         $('esito-chiavetta').innerHTML = '<p class="nota">Pronti da inviare: ' + x.n / 2 + (x.n === 2 ? ' coppia' : ' coppie') +
           ' (' + x.n + ' valori), codice di controllo <b class="vis">' + x.crc + '</b>.</p>';
       }
     }
 
-    /* Collega, esegue "lavoro(collegamento)" e chiude. tipo: 'bluetooth' | 'cavo' */
-    function conChiavetta(tipo, cosa, lavoro) {
+    /* Collega, esegue "lavoro(collegamento)" e chiude. tipo: 'bluetooth' | 'cavo'; uscita: dove scrivere gli esiti */
+    function conChiavetta(tipo, cosa, lavoro, uscita) {
       if (occupata) return;
       occupata = true;
-      esitoFisso = true;
+      dove = uscita || 'esito-chiavetta';
+      if (dove === 'esito-chiavetta') esitoFisso = true;
       mostra();
       esito('avviso', tipo === 'cavo' ? 'Collegamento con il cavo…' : 'Collegamento Bluetooth…');
       var conn = null;
@@ -4332,7 +4361,7 @@ var AppChiavetta = (function () {
     function invia() {
       var tipo = mezzo(), x = dati();
       if (!tipo) return;
-      if (x.errore) { esitoFisso = true; esito('errore', esc(x.errore)); return; }
+      if (x.errore) { esitoFisso = true; dove = 'esito-chiavetta'; esito('errore', esc(x.errore)); return; }
       conChiavetta(tipo, 'Invio in corso', function (c) {
         return c.invia(Chiavetta.pacchetti(x.byte, tipo === 'cavo' ? 1024 : 180)).then(function (r) {
           if (r.tipo === 'ok' && r.crc === x.crc && r.n === x.n) {
@@ -4367,10 +4396,10 @@ var AppChiavetta = (function () {
       } else classe = 'avviso';
       var pubblicata = Chiavetta.versionePubblicata();
       if (!r.versione) {
-        righe.push('Firmware di una versione precedente: aggiornalo (vedi "Codice Bluetooth e firmware").');
+        righe.push('Firmware di una versione precedente: aggiornalo (vedi ' + FIRMWARE + ').');
         classe = 'avviso';
       } else if (pubblicata && Chiavetta.confrontaVersioni(r.versione, pubblicata) < 0) {
-        righe.push('Firmware ' + esc(r.versione) + ': è disponibile la ' + esc(pubblicata) + ', aggiornalo (vedi "Codice Bluetooth e firmware").');
+        righe.push('Firmware ' + esc(r.versione) + ': è disponibile la ' + esc(pubblicata) + ', aggiornalo (vedi ' + FIRMWARE + ').');
         classe = 'avviso';
       } else righe.push('Firmware ' + esc(r.versione) + '.');
       righe.push(r.bluetooth ? 'Bluetooth attivo.' : 'Bluetooth spento (codice non impostato).');
@@ -4392,8 +4421,7 @@ var AppChiavetta = (function () {
     function impostaCodice(spegni) {
       var valore = $('ch-codice').value.trim();
       if (!spegni && !/^\d{6}$/.test(valore)) {
-        esitoFisso = true;
-        esito('errore', 'Il codice deve avere 6 cifre.');
+        if (!occupata) { dove = 'esito-codice'; esito('errore', 'Il codice deve avere 6 cifre.'); }
         return;
       }
       var domanda = spegni
@@ -4408,7 +4436,7 @@ var AppChiavetta = (function () {
               ? 'Codice impostato. Scollega la chiavetta e ricollegala senza premere il pulsante; poi tieni premuto il pulsante 5 secondi e invia dal telefono: ti chiederà il codice.'
               : 'Bluetooth spento.');
           });
-        });
+        }, 'esito-codice');
       });
     }
 
@@ -4485,7 +4513,6 @@ var AppChiavetta = (function () {
       programma: '',     // nome del programma scritto sopra la tabella (docs/2026-11-23-casella-nome-programma.md)
       barraSegno: false,    // tasto ± nella barra del telefono (docs/2026-11-26-tasti-su-giu.md)
       aggiuntaTesta: '.t',  // aggiunta al nome per l'affilatura in testa, '' = niente secondo codice (docs/2026-11-24-aggiunta-affilatura-impostabile.md)
-      impAperte: false,  // riquadro delle impostazioni chiuso, anche al primo uso (docs/2026-11-23-righe-automatiche.md)
       schedaChiavetta: true,  // segno: lo spostamento una tantum sulla Chiavetta è già fatto
       pausaInvio30: true,     // segno: il passaggio una tantum da 200 a 30 ms dopo INVIO è già fatto
       decimali01: true,       // segno: il passaggio una tantum ai decimali 0 / 1 è già fatto
@@ -4615,6 +4642,48 @@ var AppChiavetta = (function () {
     b.title = etichetta;
   }
 
+  /* ---------- pagina Impostazioni (docs/2026-12-06-pagina-impostazioni.md) ----------
+     Stessa pagina: con "#impostazioni" nell'indirizzo il contenuto lascia il posto alle impostazioni.
+     L'ingranaggio e i link "Apri le Impostazioni" cambiano solo l'indirizzo: Indietro (telefono o browser)
+     torna ai valori. Aperta direttamente (segnalibro, ricarica), "Torna ai valori" non esce dal sito. */
+  var scorrimentoValori = 0, apertaDaQui = false;
+  function inImpostazioni() { return location.hash === '#impostazioni'; }
+  /* La posizione nei valori si segna mentre si scorre: quando l'indirizzo cambia, il browser salta in cima
+     prima di "hashchange". Si torna lì senza lo scorrimento animato. */
+  function ricordaScorrimento() { if (!inImpostazioni() && $('impostazioni').hidden) scorrimentoValori = window.pageYOffset || 0; }
+  function scorriSubito(y) {
+    var h = document.documentElement, prima = h.style.scrollBehavior;
+    h.style.scrollBehavior = 'auto';
+    window.scrollTo(0, y);
+    h.style.scrollBehavior = prima;
+  }
+  function mostraVista() {
+    var imp = inImpostazioni();
+    if (imp === !$('impostazioni').hidden) return;
+    if (imp) {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      if (ascoltoContinuo) fermaContinuo('Fermata: aperte le Impostazioni.');
+    }
+    $('principale').hidden = imp;
+    $('impostazioni').hidden = !imp;
+    $('btn-impostazioni').setAttribute('aria-pressed', String(imp));
+    aggiornaBarraMobile();
+    if (!imp) {
+      // mentre era nascosta la pagina non ha misure: codici e nome si ridisegnano con la larghezza vera
+      daDisegnare.barre = daDisegnare.qr = true;
+      disegnaSchedaAperta();
+      largNome = 0; mostraNomeProgramma(stato.programma.trim());
+    }
+    scorriSubito(imp ? 0 : scorrimentoValori);
+  }
+  function apriImpostazioni() { if (!inImpostazioni()) location.hash = 'impostazioni'; }
+  function chiudiImpostazioni() {
+    if (!inImpostazioni()) return;
+    if (apertaDaQui) { history.back(); return; }
+    if (history.replaceState) { history.replaceState(null, '', location.href.split('#')[0]); mostraVista(); }
+    else location.hash = '';
+  }
+
   /* ---------- tabella ---------- */
   /* Tastiera del telefono (docs/2026-11-22-barra-telefono-e-tastiera.md): con inputmode "none" non si apre.
      Sul telefono si parte così: un tocco sceglie la casella, un secondo tocco sulla stessa apre la tastiera.
@@ -4639,7 +4708,6 @@ var AppChiavetta = (function () {
     var html = [];
     for (var i = 0; i < stato.righe.length; i++) html.push(htmlRiga(i, tipoInput));
     $('corpo-tabella').innerHTML = html.join('');
-    riepilogoImpostazioni();
   }
 
   /* docs/2026-11-23-righe-automatiche.md: quando l'ultima riga ha grado e dato, sotto ne compare una vuota.
@@ -4653,12 +4721,6 @@ var AppChiavetta = (function () {
     var corpo = $('corpo-tabella');
     if (corpo.rows.length === n) corpo.insertAdjacentHTML('beforeend', htmlRiga(n, modoInput()));
     else costruisciTabella();
-  }
-
-  /* Riga sempre visibile del riquadro delle impostazioni. */
-  function riepilogoImpostazioni() {
-    $('imp-riepilogo').textContent = (stato.modo === 'macchina' ? 'Come in macchina' : 'Con separatore') +
-      ' · decimali ' + stato.decGra + ' / ' + stato.decDat;
   }
 
   /* Decimali dei gradi (col 0) o dei dati (col 1) cambiati: le caselle di quella colonna tengono
@@ -4750,7 +4812,6 @@ var AppChiavetta = (function () {
     aggiornaProgramma();
     if (!$('verifica').hidden) mostraVerifica();
     mostraRiepilogo(usate.length);
-    riepilogoImpostazioni();
     sezione2(!inScrittura);
     aggiornaConfronto();
     if (!$('lettura').hidden) mostraLettura();
@@ -5099,7 +5160,6 @@ var AppChiavetta = (function () {
   function aggiuntaValida(a) { return !!a && Logica.testoPerCodice(a).ok; }
   function aggiornaAggiunta() {
     var a = stato.aggiuntaTesta, v = a ? Logica.testoPerCodice(a) : { ok: true };
-    $('aggiunta-riepilogo').innerHTML = 'Aggiunta per l\'affilatura in testa: ' + (a ? '<b>' + esc(a) + '</b>' : 'nessuna');
     $('avviso-aggiunta').innerHTML = v.ok ? '' : htmlMessaggio('avviso', v.messaggio + ' Finché non la correggi, il secondo codice non c\'è.');
   }
   function mostraNomeProgramma(nome, controllo) {
@@ -5125,14 +5185,20 @@ var AppChiavetta = (function () {
     }
     /* docs/2026-11-23-secondo-codice-punto-t.md e docs/2026-11-24-aggiunta-affilatura-impostabile.md: anche il
        programma per l'affilatura in testa, nome + aggiunta (di solito ".t"). Niente secondo codice se l'aggiunta
-       è vuota o non va bene (l'avviso è sotto la sua casella), o se il nome finisce già con l'aggiunta. */
+       è vuota o non va bene (l'avviso è qui e sotto la sua casella), o se il nome finisce già con l'aggiunta. */
     var h = codice('Programma', nome, 'codice-nome');
     var conT = aggiuntaValida(agg) && nome.slice(-agg.length).toLowerCase() !== agg.toLowerCase() ? nome + agg : '';
+    /* l'aggiunta si cambia nelle Impostazioni (docs/2026-12-06-pagina-impostazioni.md): l'avviso porta lì */
+    function avvisoAggiunta(testo) {
+      return '<div class="codice-nome"><div class="titolo-nome">Affilatura in testa</div><div class="messaggio avviso">' +
+        esc(testo) + ' <a href="#impostazioni">Apri le Impostazioni</a></div></div>';
+    }
     if (conT) {
       // nome e aggiunta vanno bene, quindi insieme possono essere solo troppo lunghi
       h += conT.length <= Logica.MAX_TESTO_CODICE ? codice('Affilatura in testa', conT, 'codice-nome-t')
-        : '<div class="codice-nome"><div class="titolo-nome">Affilatura in testa</div>' +
-          htmlMessaggio('avviso', 'Con "' + agg + '" il nome ha ' + conT.length + ' caratteri: nel codice a barre ne stanno al massimo ' + Logica.MAX_TESTO_CODICE + '.') + '</div>';
+        : avvisoAggiunta('Con "' + agg + '" il nome ha ' + conT.length + ' caratteri: nel codice a barre ne stanno al massimo ' + Logica.MAX_TESTO_CODICE + '.');
+    } else if (agg && !aggiuntaValida(agg)) {
+      h += avvisoAggiunta('L\'aggiunta "' + agg + '" non va bene: ' + Logica.testoPerCodice(agg).messaggio + ' Finché non la correggi, il secondo codice non c\'è.');
     }
     h += '<p class="nota">In macchina, nella pagina del caricatore: ' +
       (conT ? 'cursore sul campo del programma o dell\'affilatura in testa, poi leggi il codice giusto.' : 'cursore sul campo del programma, poi leggi il codice.') +
@@ -5398,7 +5464,7 @@ var AppChiavetta = (function () {
   /* ---------- barra in basso (telefono) ---------- */
   var cellaAttiva = null;
   function aggiornaBarraMobile() {
-    $('barra-mobile').hidden = !((cellaAttiva || ascoltoContinuo) && schermoStretto());
+    $('barra-mobile').hidden = !((cellaAttiva || ascoltoContinuo) && schermoStretto() && $('impostazioni').hidden);
     posizionaBarra();
   }
 
@@ -5885,6 +5951,16 @@ var AppChiavetta = (function () {
       salva();
     });
 
+    $('btn-impostazioni').addEventListener('click', function () { if (inImpostazioni()) chiudiImpostazioni(); else apriImpostazioni(); });
+    $('imp-torna').addEventListener('click', chiudiImpostazioni);
+    window.addEventListener('scroll', ricordaScorrimento, { passive: true });
+    window.addEventListener('hashchange', function () {
+      // entrando dalla pagina dei valori c'è un passo nella cronologia: "Torna ai valori" fa Indietro
+      if (inImpostazioni() && $('impostazioni').hidden) apertaDaQui = true;
+      else if (!inImpostazioni()) apertaDaQui = false;
+      mostraVista();
+    });
+
     document.querySelectorAll('.schede button').forEach(function (b) {
       b.addEventListener('click', function () { stato.scheda = b.dataset.scheda; mostraScheda(); salva(); });
     });
@@ -5892,7 +5968,6 @@ var AppChiavetta = (function () {
     document.querySelectorAll('[data-apri-scheda]').forEach(function (a) {
       a.addEventListener('click', function () { stato.scheda = a.dataset.apriScheda; mostraScheda(); salva(); });
     });
-    $('imp-valori').addEventListener('toggle', function () { stato.impAperte = this.open; salva(); });
     /* La stampa funziona solo aprendo il file dal PC (nella pagina pubblicata è bloccata). */
     if (location.protocol === 'file:') $('btn-stampa').hidden = false;
     $('btn-stampa').addEventListener('click', function () { window.print(); });
@@ -6029,7 +6104,6 @@ var AppChiavetta = (function () {
     $('invio-finale').checked = !!stato.invioFinale;
     $('barra-segno').checked = !!stato.barraSegno;
     $('mob-segno').hidden = !stato.barraSegno;
-    $('imp-valori').open = !!stato.impAperte;
     $('programma').value = stato.programma;
     $('aggiunta-testa').value = stato.aggiuntaTesta;
     aggiornaAggiunta();
@@ -6044,6 +6118,7 @@ var AppChiavetta = (function () {
   collegaVoce();
   aggiorna();
   mostraScheda();
+  mostraVista();
   registraSenzaRete();
 })();
 
