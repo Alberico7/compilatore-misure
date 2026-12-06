@@ -77,11 +77,31 @@ function tastieraFinta() {
   window.__tastiera = (aperta) => { alta = aperta ? 300 : 0; vv.dispatchEvent(new Event('resize')); };
 }
 
+/* Tastiera finta dei browser vecchi (Chromium 81–83, Firefox 68, sul tablet Android 4.4): accorcia anche la
+   pagina (innerHeight), non solo la parte visibile. docs/2026-12-06-tastiera-tablet.md */
+function tastieraFintaVecchia() {
+  const vera = Object.getOwnPropertyDescriptor(window, 'innerHeight') || Object.getOwnPropertyDescriptor(Window.prototype, 'innerHeight');
+  const piena = () => vera.get.call(window);
+  let alta = 0;
+  const vv = new EventTarget();
+  Object.defineProperties(vv, {
+    height: { get: () => piena() - alta }, width: { get: () => window.innerWidth },
+    offsetTop: { get: () => 0 }, offsetLeft: { get: () => 0 }, scale: { get: () => 1 },
+  });
+  Object.defineProperty(window, 'visualViewport', { get: () => vv, configurable: true });
+  Object.defineProperty(window, 'innerHeight', { get: () => piena() - alta, configurable: true });
+  window.__tastiera = (aperta) => {
+    alta = aperta ? 300 : 0;
+    window.dispatchEvent(new Event('resize'));
+    vv.dispatchEvent(new Event('resize'));
+  };
+}
+
 async function nuovaPagina(larghezza = 1200, { telefono = false, scheda = 'barre', tastiera = false, decimali = [2, 2] } = {}) {
   const ctx = await browser.newContext(telefono
     ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: 'reduce' }
     : { viewport: { width: larghezza, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
-  if (tastiera) await ctx.addInitScript(tastieraFinta);
+  if (tastiera) await ctx.addInitScript(tastiera === 'vecchia' ? tastieraFintaVecchia : tastieraFinta);
   const page = await ctx.newPage();
   const erroriJs = [];
   page.on('pageerror', (e) => erroriJs.push(e.message));
@@ -931,6 +951,53 @@ test('smartphone: tasti ▲ Su e ▼ Giù nella barra, stessa colonna, tastiera 
   }
   assert.deepEqual(page.erroriJs, []);
   await page.context().close();
+});
+
+/* docs/2026-12-06-tastiera-tablet.md: sui browser vecchi la tastiera accorcia la pagina; frecce e tocco su
+   un'altra casella la lasciano aperta lo stesso. */
+test('tablet con browser vecchio: frecce e tocco su un\'altra casella lasciano la tastiera aperta', async () => {
+  const page = await nuovaPagina(390, { telefono: true, tastiera: 'vecchia' });
+  const modo = (sel) => page.getAttribute(sel, 'inputmode');
+  const attivo = () => page.evaluate(() => document.activeElement.getAttribute('aria-label'));
+  await incollaExcel(page, generaCoppie(4, 9).coppie);
+  await page.tap('#cella-0-0');
+  await page.tap('#cella-0-0');
+  await page.evaluate(() => window.__tastiera(true));
+  assert.equal(await page.evaluate(() => window.innerHeight), 544, 'la tastiera finta accorcia la pagina');
+  assert.equal(await modo('#cella-0-0'), 'decimal');
+  for (const [tasto, nome, sel] of [['#mob-giu', 'Grado 2', '#cella-1-0'], ['#mob-avanti', 'Dato 2', '#cella-1-1'],
+    ['#mob-giu', 'Dato 3', '#cella-2-1'], ['#mob-indietro', 'Grado 3', '#cella-2-0'], ['#mob-su', 'Grado 2', '#cella-1-0']]) {
+    await page.tap(tasto);
+    assert.equal(await attivo(), nome);
+    assert.equal(await modo(sel), 'decimal', tasto + ' lascia la tastiera aperta');
+  }
+  await page.tap('#cella-3-1');
+  assert.equal(await attivo(), 'Dato 4');
+  assert.equal(await modo('#cella-3-1'), 'decimal', 'il tocco su un\'altra casella la lascia aperta');
+  // chiusa con il tasto Indietro di Android: le frecce la lasciano chiusa
+  await page.evaluate(() => window.__tastiera(false));
+  await page.tap('#mob-su');
+  assert.equal(await modo('#cella-2-1'), 'none', 'tastiera chiusa: resta chiusa');
+  assert.deepEqual(page.erroriJs, []);
+  await page.context().close();
+});
+
+test('tablet in verticale: la tastiera si apre al primo tocco; in orizzontale e sul telefono servono due tocchi', async () => {
+  for (const [w, h, primoApre] of [[800, 1280, true], [1280, 800, false], [390, 844, false]]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, screen: { width: w, height: h }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+    const page = await ctx.newPage();
+    const errori = [];
+    page.on('pageerror', (e) => errori.push(e.message));
+    await page.goto(PAGINA);
+    const modo = (sel) => page.getAttribute(sel, 'inputmode');
+    await page.tap('#cella-0-0');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'cella-0-0');
+    assert.equal(await modo('#cella-0-0') !== 'none', primoApre, `${w}×${h}: primo tocco`);
+    await page.tap('#cella-0-0');
+    assert.notEqual(await modo('#cella-0-0'), 'none', `${w}×${h}: secondo tocco`);
+    assert.deepEqual(errori, []);
+    await ctx.close();
+  }
 });
 
 test('smartphone: tasto ± nella barra solo se acceso nelle impostazioni, e si ricorda', async () => {

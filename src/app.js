@@ -995,14 +995,28 @@
   /* La tastiera è aperta? Si confronta l'altezza visibile con la più grande vista con questa larghezza
      (così funziona sia se la tastiera copre la pagina sia se la accorcia). Senza visualViewport: come oggi. */
   var schermoPieno = { w: 0, h: 0 };
-  function tastieraAperta() {
-    if (tastieraNascosta) return false;
+  /* Si misura anche all'avvio e a ogni cambio di misura (docs/2026-12-06-tastiera-tablet.md): sui browser
+     vecchi la tastiera accorcia anche la pagina, e misurando solo al tocco l'altezza piena non si vedrebbe mai. */
+  function misuraSchermo() {
     var vv = window.visualViewport;
-    if (!vv) return true;
-    var h = vv.height * (vv.scale || 1);
+    var h = vv ? vv.height * (vv.scale || 1) : window.innerHeight;
     if (window.innerWidth !== schermoPieno.w) schermoPieno = { w: window.innerWidth, h: 0 };
     schermoPieno.h = Math.max(schermoPieno.h, window.innerHeight, h);
+    return h;
+  }
+  function tastieraAperta() {
+    if (tastieraNascosta) return false;
+    if (!window.visualViewport) return true;
+    var h = misuraSchermo();
     return schermoPieno.h - h > 120;
+  }
+  /* Tablet tenuto in verticale: lato corto dello schermo di almeno 600 px (come Android) e più alto che largo.
+     Lì la tastiera si apre al primo tocco su una casella. */
+  function tabletVerticale() {
+    var s = window.screen;
+    if (!touch || !s || Math.min(s.width, s.height) < 600) return false;
+    misuraSchermo();
+    return schermoPieno.h > window.innerWidth;
   }
   /* Avanti / Indietro della barra e tocco su un'altra casella: la tastiera resta com'era. */
   function mantieniTastiera() {
@@ -1377,6 +1391,8 @@
       if (e.pointerType === 'mouse' || !t.dataset || t.dataset.r === undefined) return;
       if (document.activeElement === t) {
         if (tastieraNascosta && !ascoltoContinuo) { tastieraNascosta = false; aggiornaModoInput(); apriAlClic = t; }
+      } else if (tastieraNascosta && !ascoltoContinuo && tabletVerticale()) {
+        tastieraNascosta = false; aggiornaModoInput();   // il fuoco arriva dopo: la tastiera si apre già così
       } else {
         mantieniTastiera();
       }
@@ -1386,8 +1402,10 @@
       if (apriAlClic && e.target === apriAlClic) { var t = apriAlClic; t.blur(); t.focus(); }
       apriAlClic = null;
     });
+    misuraSchermo();
+    window.addEventListener('resize', misuraSchermo);
     if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', posizionaBarra);
+      window.visualViewport.addEventListener('resize', function () { misuraSchermo(); posizionaBarra(); });
       window.visualViewport.addEventListener('scroll', posizionaBarra);
     }
 
