@@ -131,7 +131,7 @@ test('schede della sezione 2: ognuna dice per cosa serve; tema solo icona', asyn
     assert.match(await page.locator('#' + pannello + ' .nota').first().innerText(), frase);
   }
   assert.deepEqual(await page.$$eval('.schede button', (bs) => bs.map((b) => b.innerText.trim())), ['Chiavetta', 'Codici a barre', 'QR']);
-  assert.equal(await page.locator('#btn-tema').innerText(), '☀');
+  assert.equal(await page.getAttribute('#btn-tema svg', 'data-icona'), 'sole');
   assert.equal(await page.getAttribute('#btn-tema', 'title'), 'Passa al tema chiaro');
   assert.deepEqual(page.erroriJs, []);
   await page.context().close();

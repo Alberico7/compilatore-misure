@@ -481,7 +481,8 @@ test('tema scuro predefinito, cambio tema salvato', async () => {
   const page = await nuovaPagina();
   assert.equal(await tema(page), 'scuro');
   assert.equal(await sfondo(page), 'rgb(18, 20, 23)');
-  assert.equal(await page.locator('#btn-tema').innerText(), '☀', 'solo l\'icona');
+  assert.equal(await page.locator('#btn-tema').innerText(), '', 'solo l\'icona');
+  assert.equal(await page.getAttribute('#btn-tema svg', 'data-icona'), 'sole');
   assert.equal(await page.getAttribute('#btn-tema', 'aria-label'), 'Passa al tema chiaro');
   await page.click('#btn-tema');
   assert.equal(await tema(page), 'chiaro');
@@ -496,6 +497,30 @@ test('tema scuro predefinito, cambio tema salvato', async () => {
   await page.reload();
   assert.equal(await tema(page), 'scuro');
   assert.equal(await page.inputValue('#cella-0-0'), '20,00');
+  assert.deepEqual(page.erroriJs, []);
+  await page.context().close();
+});
+
+/* docs/2026-12-06-icone-monocromatiche.md: sole e luna a linea, colore del testo, niente ☀ ☾ */
+test('tema: icona sole/luna a una tinta, del colore del testo', async () => {
+  const page = await nuovaPagina();
+  const icona = () => page.$eval('#btn-tema', (b) => {
+    const svg = b.querySelectorAll('svg'), s = getComputedStyle(svg[0]);
+    return { n: svg.length, nome: svg[0].getAttribute('data-icona'), testo: b.textContent, tratto: s.stroke, riempimento: s.fill,
+      colore: getComputedStyle(b).color, nascosta: svg[0].getAttribute('aria-hidden') };
+  });
+  for (const [t, nome, etichetta] of [['scuro', 'sole', 'Passa al tema chiaro'], ['chiaro', 'luna', 'Passa al tema scuro'], ['scuro', 'sole', 'Passa al tema chiaro']]) {
+    assert.equal(await tema(page), t);
+    const i = await icona();
+    assert.equal(i.n, 1, 'un solo svg nel tema ' + t);
+    assert.equal(i.nome, nome, 'icona nel tema ' + t);
+    assert.doesNotMatch(i.testo, /[☀☽☾]/, 'niente caratteri del sole o della luna');
+    assert.equal(i.tratto, i.colore, 'tratto del colore del testo nel tema ' + t);
+    assert.equal(i.riempimento, 'none', 'nessun riempimento nel tema ' + t);
+    assert.equal(i.nascosta, 'true');
+    assert.equal(await page.getAttribute('#btn-tema', 'aria-label'), etichetta);
+    await page.click('#btn-tema');
+  }
   assert.deepEqual(page.erroriJs, []);
   await page.context().close();
 });

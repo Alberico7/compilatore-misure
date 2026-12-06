@@ -139,10 +139,16 @@
   }
 
   /* ---------- tema ---------- */
+  /* Sole e luna a linea, a una tinta come Salva e Apri: ☀ usciva come emoji gialla (docs/2026-12-06-icone-monocromatiche.md). */
+  var ICONE_TEMA = {
+    sole: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+    luna: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>'
+  };
   function applicaTema() {
     document.documentElement.setAttribute('data-tema', stato.tema === 'chiaro' ? 'chiaro' : 'scuro');
     var b = $('btn-tema'), etichetta = 'Passa al ' + (stato.tema === 'chiaro' ? 'tema scuro' : 'tema chiaro');
-    b.textContent = stato.tema === 'chiaro' ? '☾' : '☀';
+    var icona = stato.tema === 'chiaro' ? 'luna' : 'sole';
+    b.innerHTML = '<svg class="icona" data-icona="' + icona + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + ICONE_TEMA[icona] + '</svg>';
     b.setAttribute('aria-pressed', String(stato.tema === 'chiaro'));
     b.setAttribute('aria-label', etichetta);
     b.title = etichetta;
