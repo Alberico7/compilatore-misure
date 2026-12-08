@@ -1296,6 +1296,16 @@ test('browser vecchi: niente "inset" nel CSS', () => {
   assert.deepEqual(css.match(/(^|[^-\w])inset\s*:[^;}]*/g) || [], []);
 });
 
+test('pagina costruita: le parti di app.js prima di app.js, nessun segnaposto rimasto', () => {
+  // docs/2026-12-08-divisione-app.md
+  const html = fs.readFileSync(path.join(__dirname, '..', 'compilatore-misure.html'), 'utf8');
+  assert.deepEqual(html.match(/\/\*[A-Z_]+\*\//g) || [], [], 'segnaposto rimasti');
+  const pos = (testo) => { const i = html.indexOf(testo); assert.ok(i >= 0, 'manca ' + testo); return i; };
+  const inizioApp = pos('AppChiavetta.crea({');
+  for (const parte of ['var AppChiavetta =', 'var AppListe =', 'var AppVoce =']) assert.ok(pos(parte) < inizioApp, parte + ' prima di app.js');
+  assert.ok(pos('AppListe.crea({') > inizioApp && pos('AppVoce.crea({') > inizioApp);
+});
+
 for (const telefono of [false, true]) {
   test('finestra di conferma e lettura uno alla volta coprono tutto lo schermo' + (telefono ? ' (telefono)' : ''), async () => {
     const page = await nuovaPagina(1200, { telefono });

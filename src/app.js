@@ -52,6 +52,18 @@
     stato: function () { return stato; }, analisi: function () { return analisi; },
     salva: salva, chiedi: chiedi, $: $, esc: esc, intero: intero
   });
+  /* liste salvate e nome del programma (app-liste.js) */
+  var listeSalvate = AppListe.crea({
+    stato: function () { return stato; }, righeUsate: righeUsate, salva: salva, chiedi: chiedi, $: $, esc: esc,
+    plurale: plurale, moduloBarre: moduloBarre, nomiNuovi: nomiNuovi, apriNellaTabella: apriNellaTabella,
+    CHIAVE_LISTE: CHIAVE_LISTE, MAX_RIGHE: MAX_RIGHE, MAX_AGGIUNTA: MAX_AGGIUNTA
+  });
+  /* dettatura (app-voce.js) */
+  var dettatura = AppVoce.crea({
+    stato: function () { return stato; }, analisi: function () { return analisi; }, cellaAttiva: function () { return cellaAttiva; },
+    vai: vai, avanti: avanti, indietro: indietro, cella: cella, aggiorna: function () { aggiorna(); }, salva: salva, chiedi: chiedi,
+    leggero: leggero, nascondiTastiera: nascondiTastiera, aggiornaBarraMobile: aggiornaBarraMobile, $: $, esc: esc, MAX_RIGHE: MAX_RIGHE
+  });
 
   /* ---------- salvataggio ---------- */
   function carica() {
@@ -173,7 +185,7 @@
     $('leggero').value = stato.leggero;
     $('leggero-stato').textContent = 'Ora è ' + (acceso ? 'acceso' : 'spento') + '. ' +
       (m ? 'Memoria dichiarata dal browser: ' + String(m).replace('.', ',') + ' GB.' : 'Il browser non dice quanta memoria ha.');
-    mostraVoce();
+    dettatura.mostra();
   }
 
   /* ---------- pagina Impostazioni (docs/2026-12-06-pagina-impostazioni.md) ----------
@@ -196,14 +208,14 @@
     if (imp === !$('impostazioni').hidden) return;
     if (imp) {
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-      if (ascoltoContinuo) fermaContinuo('Fermata: aperte le Impostazioni.');
+      if (dettatura.inAscolto()) dettatura.ferma('Fermata: aperte le Impostazioni.');
     }
     $('principale').hidden = imp;
     $('impostazioni').hidden = !imp;
     $('btn-impostazioni').setAttribute('aria-pressed', String(imp));
     aggiornaBarraMobile();
     // mentre era nascosta la pagina non ha misure: nome e codici si ridisegnano con la larghezza vera
-    if (!imp) { largNome = 0; mostraNomeProgramma(stato.programma.trim()); }
+    if (!imp) listeSalvate.ridisegnaNome();
     scorriSubito(imp ? 0 : scorrimentoValori);
     // i codici dopo essere tornati al punto di prima: solo lì si sa se la sezione 2 è vicina allo schermo
     // (docs/2026-12-08-codici-solo-quando-servono.md)
@@ -343,7 +355,7 @@
         ant.innerHTML = html;
       }
     }
-    aggiornaProgramma();
+    listeSalvate.aggiorna();
     if (!$('verifica').hidden) mostraVerifica();
     mostraRiepilogo(usate.length);
     sezione2(!inScrittura);
@@ -723,321 +735,7 @@
     $('verifica-conto').textContent = fatte + ' di ' + n + (n === 1 ? ' controllata' : ' controllate');
   }
 
-  /* ---------- liste salvate (docs/2026-11-18-offline-liste-avvisi.md) ---------- */
-  /* In memoria, così "modifiche non salvate" non rilegge tutto a ogni tasto; un'altra scheda che salva la svuota. */
-  var listeLette = null;
-  /* Un'altra scheda ha cambiato le liste: se ha eliminato quella aperta, qui si chiude. */
-  window.addEventListener('storage', function (e) {
-    if (e.key !== CHIAVE_LISTE && e.key !== null) return;
-    listeLette = null;
-    if (stato.listaNome && trovaLista(leggiListe(), stato.listaNome) < 0) stato.listaNome = '';
-    aggiornaProgramma();
-  });
-  function leggiListe() {
-    if (!listeLette) {
-      try {
-        var l = JSON.parse(localStorage.getItem(CHIAVE_LISTE) || '[]');
-        listeLette = Array.isArray(l) ? l.map(nomiNuovi).filter(listaValida) : [];
-      } catch (e) { listeLette = []; }
-    }
-    return listeLette.slice();
-  }
-  function scriviListe(l) {
-    try { localStorage.setItem(CHIAVE_LISTE, JSON.stringify(l)); listeLette = l.slice(); return true; }
-    catch (e) { listeLette = null; esitoListe('errore', 'Non riesco a salvare le liste in questo browser (memoria piena o non disponibile).'); return false; }
-  }
-  function listaValida(l) {
-    return l && typeof l.nome === 'string' && l.nome.trim() && Array.isArray(l.righe) && l.righe.length <= MAX_RIGHE &&
-      l.righe.every(function (r) { return Array.isArray(r) && r.length === 2 && typeof r[0] === 'string' && typeof r[1] === 'string'; }) &&
-      (l.modo === 'separatore' || l.modo === 'macchina') &&
-      [l.decGra, l.decDat].every(function (d) { return d === (d | 0) && d >= 0 && d <= 6; });
-  }
-  /* Quello che si salva di una lista: coppie (senza righe vuote in fondo, senza spazi), modo e decimali. */
-  function contenutoAttuale() {
-    return {
-      righe: righeUsate().map(function (r) { return [r[0].trim(), r[1].trim()]; }),
-      modo: stato.modo, decGra: stato.decGra, decDat: stato.decDat
-    };
-  }
-  function stessoContenuto(a, b) {
-    return a.modo === b.modo && a.decGra === b.decGra && a.decDat === b.decDat && JSON.stringify(a.righe) === JSON.stringify(b.righe);
-  }
-  function trovaLista(liste, nome) {
-    var k = nome.trim().toLowerCase();
-    for (var i = 0; i < liste.length; i++) if (liste[i].nome.trim().toLowerCase() === k) return i;
-    return -1;
-  }
-  function htmlMessaggio(tipo, testo) { return testo ? '<div class="messaggio ' + tipo + '">' + esc(testo) + '</div>' : ''; }
-  function esitoListe(tipo, testo) { $('esito-liste').innerHTML = htmlMessaggio(tipo, testo); }
   function plurale(n, uno, tanti) { return n + ' ' + (n === 1 ? uno : tanti); }
-  function dataBreve(iso) {
-    var d = new Date(iso);
-    if (isNaN(d)) return '';
-    function due(x) { return (x < 10 ? '0' : '') + x; }
-    return due(d.getDate()) + '/' + due(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + due(d.getHours()) + ':' + due(d.getMinutes());
-  }
-
-  /* docs/2026-11-23-casella-nome-programma.md: dopo ogni modifica dei valori o del nome.
-     Il pulsante Salva accanto al nome dice se la tabella è salvata con quel nome (✓ Salvata) o no (Salva);
-     sotto il nome, il carattere che non va nel codice a barre; in cima alla sezione 2, i codici del nome. */
-  var ICONA_SALVA = $('btn-salva').querySelector('svg').outerHTML;   // il disegno sta solo nel template
-  var avvisoNome = '';
-  function aggiornaProgramma() {
-    var nome = stato.programma.trim(), c = contenutoAttuale();
-    var liste = nome ? leggiListe() : [], i = nome ? trovaLista(liste, nome) : -1;
-    var salvata = i >= 0 && c.righe.length > 0 && stessoContenuto(liste[i], c);
-    var b = $('btn-salva'), etichetta = salvata ? 'Salvata' : 'Salva';
-    if (b.getAttribute('aria-label') !== etichetta) {
-      b.innerHTML = (salvata ? '<span aria-hidden="true">✓</span>' : ICONA_SALVA) + ' <span class="testo">' + etichetta + '</span>';
-      b.setAttribute('aria-label', etichetta);
-      b.title = etichetta;
-    }
-    b.disabled = salvata || !c.righe.length;
-    b.classList.toggle('primario', !b.disabled);
-    var v = nome ? Logica.testoPerCodice(nome) : { ok: true };
-    var avviso = v.ok ? '' : htmlMessaggio('avviso', v.messaggio);
-    if (avviso !== avvisoNome) $('avviso-programma').innerHTML = avvisoNome = avviso;   // aggiorna() gira a ogni tasto
-    mostraNomeProgramma(nome, v);
-  }
-  function scriviProgramma(nome) {
-    stato.programma = nome;
-    $('programma').value = nome;
-  }
-  /* Esito di Salva: sotto il nome, o nel riquadro Liste se è aperto. */
-  var tempoEsito = null;
-  function esitoSalva(tipo, testo) {
-    if ($('liste').hidden) {
-      $('esito-programma').innerHTML = htmlMessaggio(tipo, testo);
-      clearTimeout(tempoEsito);
-      tempoEsito = setTimeout(function () { $('esito-programma').innerHTML = ''; }, 4000);
-    } else esitoListe(tipo, testo);
-  }
-
-  /* docs/2026-11-23-codice-da-testo.md: in cima alla sezione 2, il codice a barre del nome della lista aperta
-     (il nome del programma), da leggere in macchina nella pagina del caricatore. */
-  /* aggiorna() gira a ogni tasto: i codici si ridisegnano solo se cambiano il nome o la larghezza.
-     La larghezza si misura una volta e di nuovo quando cambia la finestra (misurarla a ogni tasto
-     costringe il browser a ricalcolare l'impaginazione di tutta la tabella). */
-  var nomeMostrato = null, largNome = 0;
-  /* docs/2026-11-24-aggiunta-affilatura-impostabile.md: l'aggiunta per l'affilatura in testa */
-  function aggiuntaValida(a) { return !!a && Logica.testoPerCodice(a).ok; }
-  function aggiornaAggiunta() {
-    var a = stato.aggiuntaTesta, v = a ? Logica.testoPerCodice(a) : { ok: true };
-    $('avviso-aggiunta').innerHTML = v.ok ? '' : htmlMessaggio('avviso', v.messaggio + ' Finché non la correggi, il secondo codice non c\'è.');
-  }
-  function mostraNomeProgramma(nome, controllo) {
-    var box = $('nome-programma');
-    if (!largNome) largNome = Math.min(($('sez-codici').clientWidth || 600) - 40, 700);
-    var agg = stato.aggiuntaTesta, larg = largNome, chiave = nome + '|' + agg + '|' + larg;
-    if (chiave === nomeMostrato) return;
-    nomeMostrato = chiave;
-    if (!nome) {
-      box.innerHTML = '<p class="nota">Scrivi il <b>nome del programma</b> sopra la tabella per avere il suo codice a barre.</p>';
-      return;
-    }
-    function codice(titolo, testo, id) {
-      return '<div class="codice-nome"><div class="titolo-nome">' + titolo + '</div>' +
-        '<div class="cornice" id="' + id + '">' + Logica.code128Svg(testo, moduloBarre(testo, larg, 4), 70) + '</div>' +
-        '<div class="valore-nome">' + esc(testo) + '</div></div>';
-    }
-    var c = controllo || Logica.testoPerCodice(nome);
-    if (!c.ok) {
-      box.innerHTML = '<div class="titolo-nome">Programma</div><div class="valore-nome">' + esc(nome) + '</div>' +
-        '<div class="messaggio avviso">' + esc(c.messaggio) + ' Cambia il nome sopra la tabella.</div>';
-      return;
-    }
-    /* docs/2026-11-23-secondo-codice-punto-t.md e docs/2026-11-24-aggiunta-affilatura-impostabile.md: anche il
-       programma per l'affilatura in testa, nome + aggiunta (di solito ".t"). Niente secondo codice se l'aggiunta
-       è vuota o non va bene (l'avviso è qui e sotto la sua casella), o se il nome finisce già con l'aggiunta. */
-    var h = codice('Programma', nome, 'codice-nome');
-    var conT = aggiuntaValida(agg) && nome.slice(-agg.length).toLowerCase() !== agg.toLowerCase() ? nome + agg : '';
-    /* l'aggiunta si cambia nelle Impostazioni (docs/2026-12-06-pagina-impostazioni.md): l'avviso porta lì */
-    function avvisoAggiunta(testo) {
-      return '<div class="codice-nome"><div class="titolo-nome">Affilatura in testa</div><div class="messaggio avviso">' +
-        esc(testo) + ' <a href="#impostazioni">Apri le Impostazioni</a></div></div>';
-    }
-    if (conT) {
-      // nome e aggiunta vanno bene, quindi insieme possono essere solo troppo lunghi
-      h += conT.length <= Logica.MAX_TESTO_CODICE ? codice('Affilatura in testa', conT, 'codice-nome-t')
-        : avvisoAggiunta('Con "' + agg + '" il nome ha ' + conT.length + ' caratteri: nel codice a barre ne stanno al massimo ' + Logica.MAX_TESTO_CODICE + '.');
-    } else if (agg && !aggiuntaValida(agg)) {
-      h += avvisoAggiunta('L\'aggiunta "' + agg + '" non va bene: ' + Logica.testoPerCodice(agg).messaggio + ' Finché non la correggi, il secondo codice non c\'è.');
-    }
-    h += '<p class="nota">In macchina, nella pagina del caricatore: ' +
-      (conT ? 'cursore sul campo del programma o dell\'affilatura in testa, poi leggi il codice giusto.' : 'cursore sul campo del programma, poi leggi il codice.') +
-      (Logica.segniDaProvare(conT || nome) ? ' Prova una volta che i segni escano giusti.' : '') + '</p>';
-    box.innerHTML = h;
-  }
-
-  function mostraListe() {
-    var liste = leggiListe(), cerca = $('lista-cerca');
-    cerca.hidden = liste.length <= 8;
-    var filtro = cerca.hidden ? '' : cerca.value.trim().toLowerCase();
-    var visibili = liste.filter(function (l) { return !filtro || l.nome.toLowerCase().indexOf(filtro) >= 0; });
-    var h = visibili.map(function (l) {
-      var n = l.righe.length;
-      var aperta = stato.listaNome && l.nome.toLowerCase() === stato.listaNome.toLowerCase();
-      // un tocco sul nome apre la lista (docs/2026-11-23-apri-accanto-al-nome.md)
-      return '<li><button type="button" class="info" data-apri="' + esc(l.nome) + '"><span class="nome">' + esc(l.nome) + (aperta ? ' <span class="aperta">· aperta</span>' : '') + '</span>' +
-        '<span class="dettagli">' + plurale(n, 'coppia', 'coppie') + ' · ' + esc(dataBreve(l.salvata)) + '</span></button>' +
-        '<button type="button" class="pericolo" data-elimina="' + esc(l.nome) + '">Elimina</button></li>';
-    }).join('');
-    if (!liste.length) h = '<li class="vuoto">Nessuna lista salvata. Scrivi il nome del programma e i valori, poi tocca Salva.</li>';
-    else if (!visibili.length) h = '<li class="vuoto">Nessuna lista con questo nome.</li>';
-    $('elenco-liste').innerHTML = h;
-  }
-
-  /* Riquadro per scrivere il nome. Ritorna una Promise<string|null>. */
-  function chiediNome(testo, iniziale) {
-    return new Promise(function (risolvi) {
-      var velo = $('nome-lista'), campo = $('nome-lista-campo'), form = $('nome-lista-form');
-      var prima = document.activeElement;
-      $('nome-lista-testo').textContent = testo;
-      campo.value = iniziale || '';
-      velo.hidden = false;
-      campo.focus(); campo.select();
-      function fine(v) {
-        velo.hidden = true;
-        form.onsubmit = $('nome-lista-no').onclick = velo.onkeydown = null;
-        if (prima && prima.focus) prima.focus();
-        risolvi(v);
-      }
-      form.onsubmit = function (e) {
-        e.preventDefault();
-        var v = campo.value.trim();
-        if (!v) { campo.focus(); return; }
-        fine(v.slice(0, 60));
-      };
-      $('nome-lista-no').onclick = function () { fine(null); };
-      velo.onkeydown = function (e) { if (e.key === 'Escape') fine(null); };
-    });
-  }
-
-  function salvaCon(nome, chiediSeEsiste) {
-    var c = contenutoAttuale();
-    if (!c.righe.length) { esitoSalva('avviso', 'La tabella è vuota: non c\'è niente da salvare.'); return Promise.resolve(); }
-    var liste = leggiListe(), i = trovaLista(liste, nome);
-    var ok = i >= 0 && chiediSeEsiste
-      ? chiedi('Esiste già una lista "' + liste[i].nome + '".\nSostituirla con i valori attuali?', 'Sostituisci')
-      : Promise.resolve(true);
-    return ok.then(function (si) {
-      if (!si) return;
-      liste = leggiListe(); i = trovaLista(liste, nome);
-      if (i >= 0) { nome = liste[i].nome; liste.splice(i, 1); }
-      liste.unshift({ nome: nome, righe: c.righe, modo: c.modo, decGra: c.decGra, decDat: c.decDat, salvata: new Date().toISOString() });
-      if (!scriviListe(liste)) return;
-      stato.listaNome = nome;
-      scriviProgramma(nome);
-      salva();
-      esitoSalva('ok', 'Salvata "' + nome + '": ' + plurale(c.righe.length, 'coppia', 'coppie') + '.');
-      mostraListe(); aggiornaProgramma();
-    });
-  }
-  function chiudiListe() {
-    $('liste').hidden = true;
-    $('btn-apri').setAttribute('aria-expanded', 'false');
-  }
-  function salvaComeLista() {
-    return chiediNome('Nome del programma (come in macchina)', stato.programma.trim() || stato.listaNome).then(function (nome) {
-      if (nome) return salvaCon(nome, true);
-    });
-  }
-  /* Salva con il nome scritto sopra la tabella, senza domande; chiede solo se il nome è vuoto
-     o se c'è già un'altra lista con quel nome. */
-  function salvaLista() {
-    var nome = stato.programma.trim();
-    if (!nome) return salvaComeLista();
-    var aperta = stato.listaNome && stato.listaNome.toLowerCase() === nome.toLowerCase();
-    return salvaCon(nome, !aperta);
-  }
-
-  function apriLista(nome) {
-    var liste = leggiListe(), i = trovaLista(liste, nome);
-    if (i < 0) { mostraListe(); return Promise.resolve(); }
-    var l = liste[i], c = contenutoAttuale();
-    var salvati = !c.righe.length || liste.some(function (x) { return stessoContenuto(x, c); });
-    var ok = salvati ? Promise.resolve(true)
-      : chiedi('Sostituire i valori attuali con la lista "' + l.nome + '"?\nI valori attuali non sono salvati in nessuna lista.', 'Sostituisci');
-    return ok.then(function (si) {
-      if (!si) return;
-      stato.righe = l.righe.map(function (r) { return [r[0], r[1]]; });
-      if (!stato.righe.length) stato.righe.push(['', '']);
-      stato.modo = l.modo; stato.decGra = l.decGra; stato.decDat = l.decDat;
-      stato.listaNome = l.nome;
-      scriviProgramma(l.nome);
-      stato.blocco = 0; stato.lettura = 0; stato.gruppoBarre = 0;
-      avvisoTabella = '';
-      applicaImpostazioni();
-      costruisciTabella();
-      aggiorna();
-      chiudiListe();
-      esitoSalva('ok', 'Aperta "' + l.nome + '": ' + plurale(l.righe.length, 'coppia', 'coppie') + '.');
-      mostraListe();
-    });
-  }
-
-  function eliminaLista(nome) {
-    var liste = leggiListe(), i = trovaLista(liste, nome);
-    if (i < 0) { mostraListe(); return Promise.resolve(); }
-    return chiedi('Eliminare la lista "' + liste[i].nome + '"?\nI valori nella tabella restano.', 'Elimina').then(function (si) {
-      if (!si) return;
-      liste = leggiListe(); i = trovaLista(liste, nome);
-      if (i < 0) return;
-      var tolta = liste.splice(i, 1)[0];
-      if (!scriviListe(liste)) return;
-      if (stato.listaNome && stato.listaNome.toLowerCase() === tolta.nome.toLowerCase()) { stato.listaNome = ''; salva(); }
-      esitoListe('ok', 'Eliminata "' + tolta.nome + '".');
-      mostraListe(); aggiornaProgramma();
-    });
-  }
-
-  function esportaListe() {
-    var liste = leggiListe();
-    if (!liste.length) { esitoListe('avviso', 'Non ci sono liste da esportare.'); return; }
-    var dati = JSON.stringify({ formato: 'compilatore-misure-liste', versione: 1, liste: liste }, null, 1);
-    var d = new Date(), due = function (x) { return (x < 10 ? '0' : '') + x; };
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([dati], { type: 'application/json' }));
-    a.download = 'liste-misure-' + d.getFullYear() + '-' + due(d.getMonth() + 1) + '-' + due(d.getDate()) + '.json';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
-    esitoListe('ok', 'Esportate ' + plurale(liste.length, 'lista', 'liste') + ' nel file ' + a.download + '.');
-  }
-
-  /* Aggiunge le liste del file senza cancellare niente: le uguali si saltano, quelle con lo stesso nome
-     ma coppie diverse prendono " (2)", " (3)"... */
-  function importaListe(testo) {
-    var dati;
-    try { dati = JSON.parse(testo); } catch (e) { dati = null; }
-    var nuove = dati && dati.formato === 'compilatore-misure-liste' && Array.isArray(dati.liste) ? dati.liste : null;
-    if (!nuove) { esitoListe('errore', 'Questo file non contiene liste del Compilatore misure.'); return; }
-    var liste = leggiListe(), aggiunte = 0, saltate = 0, scartate = 0;
-    nuove.forEach(function (l) {
-      if (!listaValida(nomiNuovi(l))) { scartate++; return; }
-      var pulita = { nome: l.nome.trim().slice(0, 60), righe: l.righe, modo: l.modo, decGra: l.decGra, decDat: l.decDat,
-        salvata: isNaN(new Date(l.salvata)) ? new Date().toISOString() : l.salvata };
-      var i = trovaLista(liste, pulita.nome);
-      // già presente: stesse coppie con lo stesso nome, o con il nome già cambiato da un'importazione ("Fresa (2)")
-      var stessoNome = function (n) {
-        n = n.toLowerCase(); var b = pulita.nome.toLowerCase();
-        return n === b || (n.indexOf(b + ' (') === 0 && /^\d+\)$/.test(n.slice(b.length + 2)));
-      };
-      if (liste.some(function (x) { return stessoNome(x.nome) && stessoContenuto(x, pulita); })) { saltate++; return; }
-      if (i >= 0) {
-        var base = pulita.nome, k = 2;
-        while (trovaLista(liste, base + ' (' + k + ')') >= 0) k++;
-        pulita.nome = base + ' (' + k + ')';
-      }
-      liste.push(pulita);
-      aggiunte++;
-    });
-    liste.sort(function (a, b) { return String(b.salvata).localeCompare(String(a.salvata)); });
-    if (aggiunte && !scriviListe(liste)) return;
-    esitoListe(aggiunte ? 'ok' : 'avviso', 'Importate ' + plurale(aggiunte, 'lista', 'liste') +
-      (saltate ? ', ' + plurale(saltate, 'saltata perché già presente', 'saltate perché già presenti') : '') +
-      (scartate ? ', ' + plurale(scartate, 'scartata perché non valida', 'scartate perché non valide') : '') + '.');
-    mostraListe(); aggiornaProgramma();
-  }
 
   /* ---------- senza rete (service worker, solo dal sito) ---------- */
   function registraSenzaRete() {
@@ -1107,6 +805,18 @@
     out.innerHTML = h;
   }
 
+  /* Lista aperta (app-liste.js): valori, modo e decimali nella tabella. */
+  function apriNellaTabella(l) {
+    stato.righe = l.righe.map(function (r) { return [r[0], r[1]]; });
+    if (!stato.righe.length) stato.righe.push(['', '']);
+    stato.modo = l.modo; stato.decGra = l.decGra; stato.decDat = l.decDat;
+    stato.blocco = 0; stato.lettura = 0; stato.gruppoBarre = 0;
+    avvisoTabella = '';
+    applicaImpostazioni();
+    costruisciTabella();
+    aggiorna();
+  }
+
   /* ---------- incolla da Excel ---------- */
   function incolla(r0, c0, testo) {
     var righe = testo.replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n').map(function (l) { return l.split('\t'); });
@@ -1127,7 +837,7 @@
   /* ---------- barra in basso (telefono) ---------- */
   var cellaAttiva = null;
   function aggiornaBarraMobile() {
-    $('barra-mobile').hidden = !((cellaAttiva || ascoltoContinuo) && schermoStretto() && $('impostazioni').hidden);
+    $('barra-mobile').hidden = !((cellaAttiva || dettatura.inAscolto()) && schermoStretto() && $('impostazioni').hidden);
     posizionaBarra();
   }
 
@@ -1170,347 +880,13 @@
     misuraSchermo();
     return schermoPieno.h > window.innerWidth;
   }
-  /* Avanti / Indietro della barra e tocco su un'altra casella: la tastiera resta com'era. */
-  function mantieniTastiera() {
-    if (touch && !tastieraAperta()) nascondiTastiera();
-  }
-
-  /* ---------- dettatura (Vosk) ---------- */
-  var motore = null, statoVoce = 'spento'; // spento | caricamento | pronto | ascolto
-  var ascoltoContinuo = false, tastoPremuto = false, bufferAvanti = '', appenaScritto = false;
-  var ultimaDettata = null, ultimiValori = [], timerSilenzio = null, avvisoLentezza = false;
-  var preparazione = null;   // preparazione del motore in corso (Promise<boolean>)
-  var attesaTocco = false;   // un tocco del microfono aspetta la fine della preparazione
-  // il microfono piccolo dentro il testo dei messaggi: lo stesso disegno della guida, preso dal template
-  var ICONA_MICROFONO = (document.querySelector('#sez-guida .icona-testo') || { outerHTML: '' }).outerHTML;
-  var MSG_PREPARA = 'Preparazione della dettatura…';
-  var SEPARATORI = ['avanti', 'poi', 'prossimo'];
-
-  /* Nel modo leggero la dettatura non c'è: il modello occupa circa 91 MB (docs/2026-12-08-modo-leggero.md). */
-  function voceAttiva() { return Voce.disponibile() && !leggero(); }
-  function mostraVoce() {
-    var si = voceAttiva();
-    if (!si) { if (ascoltoContinuo) fermaContinuo(''); else if (tastoPremuto) finisciPremi(); }
-    $('voce').hidden = $('voce-impostazioni').hidden = $('mob-voce').hidden = !si;
-  }
-  function mostraStatoVoce(html) { $('voce-stato').innerHTML = html; }
-  function aggiornaPulsanteVoce() {
-    var t = $('btn-voce-testo'), ascolto = statoVoce === 'ascolto';
-    [$('btn-voce'), $('mob-voce')].forEach(function (x) {
-      x.classList.toggle('ascolto', ascolto);
-      x.classList.toggle('caricamento', statoVoce === 'caricamento');
-    });
-    if (statoVoce === 'caricamento') t.textContent = 'Preparazione…';
-    else if (ascolto) t.textContent = stato.voceModo === 'continuo' ? 'Ascolto… tocca per fermare' : 'Ascolto… lascia per finire';
-    else t.textContent = stato.voceModo === 'continuo' ? 'Tocca per dettare' : 'Tieni premuto e parla';
-    $('campo-separatore').hidden = stato.voceModo !== 'continuo';
-  }
-
-  /* Casella dove va il prossimo valore: quella attiva, altrimenti la prima vuota.
-     Si salta il dato vuoto che riempie la divisione (c'è il grado e il primo dato). */
-  function cellaDestinazione() {
-    if (cellaAttiva) return cellaAttiva;
-    var conDivisione = !!(stato.righe[0] && stato.righe[0][1].trim());
-    for (var i = 0; i < stato.righe.length; i++) for (var c = 0; c < 2; c++) {
-      if (stato.righe[i][c].trim()) continue;
-      if (c === 1 && i > 0 && conDivisione && stato.righe[i][0].trim()) continue;
-      return { r: i, c: c };
-    }
-    return { r: stato.righe.length - 1, c: 1 };
-  }
-  function nomeCella(p) { return (p.c === 0 ? 'Grado ' : 'Dato ') + (p.r + 1); }
+  /* Tastiera chiusa: durante la dettatura e con Avanti / Indietro se era già chiusa. */
   function nascondiTastiera() {
     if (!tastieraNascosta) { tastieraNascosta = true; aggiornaModoInput(); }
   }
-
-  function scriviValore(p, testo) {
-    var el = cella(p.r, p.c);
-    if (!el) return;
-    el.value = testo;
-    stato.righe[p.r][p.c] = testo;
-    aggiorna();
-    if (!testo) return;
-    ultimaDettata = { r: p.r, c: p.c };
-    var ant = analisi.celle[p.r] && analisi.celle[p.r][p.c];
-    var esito = ant && ant.stato === 'ok' ? ' → in macchina ' + esc(ant.display)
-      : (ant ? ' → <span class="non-capito">' + esc(ant.messaggio) + '</span>' : '');
-    mostraStatoVoce('Capito: ' + esc(testo) + ' (' + nomeCella(p) + ')' + esito);
-    ultimiValori.push('<b>' + esc(nomeCella(p)) + '</b>: ' + esc(testo));
-    ultimiValori = ultimiValori.slice(-6);
-    $('voce-ultimi').innerHTML = ultimiValori.join(' · ');
-  }
-
-  /* Passa alla casella successiva; in ascolto continuo si ferma dopo l'ultima casella della tabella. */
-  /* Come Avanti; all'ultima casella aggiunge una riga, fino al massimo di righe. */
-  function avantiDettato(p) {
-    if (ascoltoContinuo && p.r >= MAX_RIGHE - 1 && p.c === 1) {
-      fermaContinuo('Raggiunte ' + MAX_RIGHE + ' righe: dettatura finita.');
-      return;
-    }
-    avanti(p.r, p.c);
-  }
-
-  /* Applica le azioni riconosciute.
-     valoreAvanza: true = ogni valore passa da solo alla casella dopo (pausa, tieni premuto);
-                   false = si passa solo con "avanti". */
-  function applicaAzioni(azioni, valoreAvanza) {
-    azioni.forEach(function (a) {
-      var p = cellaDestinazione();
-      if (a.tipo === 'valore') {
-        vai(p.r, p.c);
-        scriviValore(p, a.testo);
-        if (valoreAvanza) avantiDettato(p);
-        appenaScritto = valoreAvanza;
-        return;
-      }
-      var dopoValore = appenaScritto;
-      appenaScritto = false;
-      if (a.tipo === 'ignoto') { mostraStatoVoce('<span class="non-capito">Non ho capito: «' + esc(a.parole) + '»</span>'); return; }
-      if (a.tipo === 'riga') {
-        if (a.n <= stato.righe.length) { vai(a.n - 1, 0); mostraStatoVoce('<span class="info">Riga ' + a.n + '</span>'); }
-        else mostraStatoVoce('<span class="non-capito">La riga ' + a.n + ' non c\'è (righe: ' + stato.righe.length + ')</span>');
-        return;
-      }
-      if (a.comando === 'avanti') {
-        if (!dopoValore) { vai(p.r, p.c); avantiDettato(p); } // "avanti" subito dopo un valore che è già passato oltre: niente
-      } else if (a.comando === 'indietro') {
-        vai(p.r, p.c); indietro(p.r, p.c);
-      } else if (a.comando === 'cancella') {
-        vai(p.r, p.c); scriviValore(p, ''); mostraStatoVoce('<span class="info">' + nomeCella(p) + ' svuotata</span>');
-      } else if (a.comando === 'correggi') {
-        if (ultimaDettata) {
-          var u = ultimaDettata;
-          vai(u.r, u.c); scriviValore(u, '');
-          mostraStatoVoce('<span class="info">' + nomeCella(u) + ' svuotata: ridetta il valore.</span>');
-        }
-      } else if (a.comando === 'stop') {
-        fermaContinuo('Dettatura finita.');
-      }
-    });
-  }
-
-  /* Frase chiusa da Vosk (a ogni pausa) durante l'ascolto continuo. */
-  function risultatoContinuo(testo) {
-    riarmaSilenzio();
-    if (stato.voceSeparatore !== 'avanti') { applicaAzioni(Dettato.interpreta(testo), true); return; }
-    /* separatore "avanti": le parole si accumulano finché non si dice "avanti";
-       i comandi (stop, correggi, indietro, cancella, riga) valgono subito. */
-    var tok = (bufferAvanti + ' ' + testo).trim().split(/\s+/);
-    var k = -1;
-    tok.forEach(function (t, i) { if (SEPARATORI.indexOf(t) >= 0) k = i; });
-    var pronte = k >= 0 ? tok.slice(0, k + 1) : [];
-    var resto = tok.slice(k + 1);
-    var azioniResto = Dettato.interpreta(resto.join(' '));
-    var comandoSubito = azioniResto.some(function (a) { return a.tipo === 'riga' || a.tipo === 'comando'; });
-    if (comandoSubito) { pronte = tok; resto = []; }
-    bufferAvanti = resto.join(' ');
-    if (pronte.length) applicaAzioni(Dettato.interpreta(pronte.join(' ')), false);
-    if (bufferAvanti) {
-      var v = azioniResto.filter(function (a) { return a.tipo === 'valore'; }).pop();
-      mostraStatoVoce(v ? 'In attesa di «avanti»: ' + esc(v.testo) + ' (' + nomeCella(cellaDestinazione()) + ')'
-        : '<span class="provvisorio">' + esc(bufferAvanti) + '…</span>');
-    }
-  }
-
-  function riarmaSilenzio() {
-    clearTimeout(timerSilenzio);
-    if (ascoltoContinuo) timerSilenzio = setTimeout(function () { fermaContinuo('Fermata dopo 30 secondi senza parlare.'); }, 30000);
-  }
-
-  function parziale(testo) {
-    riarmaSilenzio();
-    mostraStatoVoce('<span class="provvisorio">' + esc((bufferAvanti ? bufferAvanti + ' ' : '') + testo) + '…</span>');
-  }
-
-  /* Prepara il motore; la prima volta chiede di scaricare il modello. Restituisce true se è pronto.
-     silenzioso: preparazione all'apertura (docs/2026-11-19-dettatura-pronta.md): solo con il modello già
-     nel dispositivo, senza domande né errori a schermo. Un tocco durante la preparazione aspetta la stessa;
-     se quella silenziosa non riesce, il tocco riprova mostrando l'errore. */
-  function preparaVoce(silenzioso) {
-    if (statoVoce === 'pronto' || statoVoce === 'ascolto') return Promise.resolve(true);
-    if (preparazione) {
-      var eraSilenziosa = preparazione.silenziosa;
-      return preparazione.then(function (ok) { return ok || silenzioso || !eraSilenziosa ? ok : preparaVoce(false); });
-    }
-    var mio = function () { return !$('voce-stato').textContent || $('voce-stato').textContent === MSG_PREPARA; };
-    var p = Voce.modelloScaricato().then(function (gia) {
-      if (gia) return true;
-      return silenzioso ? false : chiedi('Scaricare il riconoscimento vocale?\nCirca 50 MB, una volta sola: poi resta in questo dispositivo.', 'Scarica');
-    }).then(function (si) {
-      if (!si) return false;
-      motore = motore || Voce.creaMotore();
-      statoVoce = 'caricamento'; aggiornaPulsanteVoce();
-      if (silenzioso && mio()) mostraStatoVoce('<span class="info">' + MSG_PREPARA + '</span>');
-      return motore.prepara(function (testo, frazione) {
-        if (silenzioso) return;
-        mostraStatoVoce('<span class="info">' + esc(testo) + '</span>' +
-          (frazione !== undefined ? '<progress max="1" value="' + frazione + '"></progress>' : ''));
-      }).then(function () {
-        statoVoce = 'pronto'; aggiornaPulsanteVoce();
-        if (!silenzioso) mostraStatoVoce('<span class="info">Riconoscimento pronto.</span>');
-        else if (mio()) mostraStatoVoce('<span class="info">Dettatura pronta.</span>');
-        return true;
-      }, function (e) {
-        statoVoce = 'spento'; aggiornaPulsanteVoce();
-        if (!silenzioso) mostraStatoVoce('<span class="non-capito">Riconoscimento non disponibile: ' + esc(e && e.message || e) + '</span>');
-        else if (mio()) mostraStatoVoce('');
-        return false;
-      });
-    }).catch(function () { return false; });
-    p.silenziosa = !!silenzioso;
-    preparazione = p;
-    p.then(function () { preparazione = null; }); // prima delle attese dei tocchi: chi riprova non la ritrova
-    return p;
-  }
-
-  /* All'apertura della pagina, se il modello è già nel dispositivo e la pagina è in primo piano. */
-  var preparazioneRimandata = false;
-  function preparaInAnticipo() {
-    if (!stato.vocePrepara || statoVoce !== 'spento' || preparazione || !voceAttiva()) return;
-    if (document.visibilityState === 'hidden') { preparazioneRimandata = true; return; }
-    preparazioneRimandata = false;
-    preparaVoce(true);
-  }
-
-  function erroreMicrofono(e) {
-    statoVoce = 'pronto'; ascoltoContinuo = false; tastoPremuto = false; aggiornaPulsanteVoce();
-    mostraStatoVoce('<span class="non-capito">' + (e && e.name === 'NotAllowedError'
-      ? 'Microfono non permesso: consentilo nelle impostazioni del sito.'
-      : 'Microfono non disponibile: ' + esc(e && e.message || e)) + '</span>');
-  }
-
-  /* Modo "tieni premuto". */
-  function iniziaPremi() {
-    if (tastoPremuto || !voceAttiva()) return;
-    tastoPremuto = true;
-    nascondiTastiera();
-    if (attesaTocco) return; // la preparazione in corso vedrà il tasto premuto
-    attesaTocco = true;
-    preparaVoce().then(function (pronto) {
-      attesaTocco = false;
-      if (!pronto) { tastoPremuto = false; return; }
-      if (!tastoPremuto) { mostraStatoVoce('<span class="info">Pronto: tieni premuto ' + ICONA_MICROFONO + ' e parla.</span>'); return; }
-      return motore.avvia({ onParziale: parziale, onRisultato: function () {} }).then(function () {
-        statoVoce = 'ascolto'; aggiornaPulsanteVoce();
-        if (!tastoPremuto) { tastoPremuto = true; finisciPremi(); return; }
-        mostraStatoVoce('<span class="provvisorio">Parla…</span>');
-      }, erroreMicrofono);
-    });
-  }
-  function finisciPremi() {
-    if (!tastoPremuto) return;
-    tastoPremuto = false;
-    if (statoVoce !== 'ascolto') return;
-    motore.ferma().then(function (r) {
-      statoVoce = 'pronto'; aggiornaPulsanteVoce();
-      if (!avvisoLentezza && r.audioMs > 0 && r.ms > Math.max(1500, r.audioMs)) {
-        avvisoLentezza = true;
-        $('voce-ultimi').innerHTML = 'Riconoscimento lento: su Vanadium attiva "JavaScript JIT" per questo sito, nelle impostazioni del sito.';
-      }
-      if (!r.testo) { mostraStatoVoce('<span class="non-capito">Non ho sentito niente.</span>'); return; }
-      appenaScritto = false;
-      /* un valore solo per pressione: se se ne sentono di più non si scrive niente
-         (docs/2026-11-22-un-valore-per-pressione.md) */
-      var azioni = Dettato.interpreta(r.testo, { unValore: true });
-      var valori = azioni.filter(function (a) { return a.tipo === 'valore'; });
-      if (valori.length > 1) {
-        mostraStatoVoce('<span class="non-capito">Ho sentito più numeri: ' +
-          valori.map(function (a) { return esc(a.testo); }).join(' · ') + '. Ridetta il valore.</span>');
-        return;
-      }
-      applicaAzioni(azioni, true);
-    });
-  }
-
-  /* Modo "più valori". */
-  function avviaContinuo() {
-    if (!voceAttiva()) return;
-    nascondiTastiera();
-    if (attesaTocco) return;
-    attesaTocco = true;
-    preparaVoce().then(function (pronto) {
-      attesaTocco = false;
-      if (!pronto || ascoltoContinuo || stato.voceModo !== 'continuo') return;
-      bufferAvanti = ''; appenaScritto = false;
-      var p = cellaDestinazione();
-      return motore.avvia({ onParziale: parziale, onRisultato: risultatoContinuo }).then(function () {
-        ascoltoContinuo = true; statoVoce = 'ascolto'; aggiornaPulsanteVoce();
-        vai(p.r, p.c);
-        mostraStatoVoce('<span class="info">Ascolto: detta i valori, a partire da ' + nomeCella(p) + '.</span>');
-        riarmaSilenzio();
-      }, erroreMicrofono);
-    });
-  }
-  function fermaContinuo(messaggio) {
-    if (!ascoltoContinuo) return;
-    ascoltoContinuo = false;
-    clearTimeout(timerSilenzio);
-    motore.ferma().then(function (r) {
-      statoVoce = 'pronto'; aggiornaPulsanteVoce();
-      if (r.testo) risultatoContinuo(r.testo);
-      clearTimeout(timerSilenzio);
-      if (bufferAvanti) { applicaAzioni(Dettato.interpreta(bufferAvanti), false); bufferAvanti = ''; }
-      if (messaggio) mostraStatoVoce('<span class="info">' + esc(messaggio) + '</span>');
-      motore.chiudiMicrofono();
-      aggiornaBarraMobile();
-    });
-  }
-
-  function premiVoce() {
-    if (stato.voceModo === 'continuo') {
-      if (ascoltoContinuo) fermaContinuo('Dettatura finita.');
-      else avviaContinuo();
-    } else iniziaPremi();
-  }
-
-  function collegaVoce() {
-    if (!Voce.disponibile()) return;
-    mostraVoce();
-    [$('btn-voce'), $('mob-voce')].forEach(function (b) {
-      b.addEventListener('pointerdown', function (e) {
-        e.preventDefault(); // il cursore resta nella casella
-        if (e.button > 0) return;
-        try { b.setPointerCapture(e.pointerId); } catch (x) {}
-        premiVoce();
-      });
-      ['pointerup', 'pointercancel'].forEach(function (ev) {
-        b.addEventListener(ev, function () { if (stato.voceModo === 'premi') finisciPremi(); });
-      });
-      b.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false }); // niente click fantasma
-      b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-      b.addEventListener('keydown', function (e) {
-        if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); premiVoce(); }
-      });
-      b.addEventListener('keyup', function (e) {
-        if ((e.key === ' ' || e.key === 'Enter') && stato.voceModo === 'premi') { e.preventDefault(); finisciPremi(); }
-      });
-    });
-    $('voce-modo').addEventListener('change', function () {
-      if (ascoltoContinuo) fermaContinuo('');
-      stato.voceModo = this.value; aggiornaPulsanteVoce(); salva();
-    });
-    $('voce-separatore').addEventListener('change', function () { stato.voceSeparatore = this.value; salva(); });
-    $('voce-prepara').addEventListener('change', function () { stato.vocePrepara = this.checked; salva(); preparaInAnticipo(); });
-    /* barra spaziatrice tenuta premuta nella tabella (modo "tieni premuto", sul PC) */
-    $('corpo-tabella').addEventListener('keydown', function (e) {
-      if (e.key === ' ' && stato.voceModo === 'premi' && voceAttiva()) { e.preventDefault(); if (!e.repeat) iniziaPremi(); }
-    });
-    $('corpo-tabella').addEventListener('keyup', function (e) {
-      if (e.key === ' ' && stato.voceModo === 'premi' && voceAttiva()) { e.preventDefault(); finisciPremi(); }
-    });
-    document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState !== 'hidden') { if (preparazioneRimandata) preparaInAnticipo(); return; }
-      if (ascoltoContinuo) fermaContinuo('Fermata: la pagina è andata in secondo piano.');
-      else if (tastoPremuto) finisciPremi();
-      else if (motore) motore.chiudiMicrofono();
-    });
-    $('voce-modo').value = stato.voceModo;
-    $('voce-separatore').value = stato.voceSeparatore;
-    $('voce-prepara').checked = stato.vocePrepara;
-    aggiornaPulsanteVoce();
-    /* un paio di secondi dopo l'apertura, così prima si disegna la pagina */
-    var dopoApertura = function () { setTimeout(preparaInAnticipo, 2000); };
-    if (document.readyState === 'complete') dopoApertura(); else window.addEventListener('load', dopoApertura);
+  /* Avanti / Indietro della barra e tocco su un'altra casella: la tastiera resta com'era. */
+  function mantieniTastiera() {
+    if (touch && !tastieraAperta()) nascondiTastiera();
   }
 
   /* ---------- eventi ---------- */
@@ -1548,8 +924,8 @@
       var t = e.target;
       if (e.pointerType === 'mouse' || !t.dataset || t.dataset.r === undefined) return;
       if (document.activeElement === t) {
-        if (tastieraNascosta && !ascoltoContinuo) { tastieraNascosta = false; aggiornaModoInput(); apriAlClic = t; }
-      } else if (tastieraNascosta && !ascoltoContinuo && tabletVerticale()) {
+        if (tastieraNascosta && !dettatura.inAscolto()) { tastieraNascosta = false; aggiornaModoInput(); apriAlClic = t; }
+      } else if (tastieraNascosta && !dettatura.inAscolto() && tabletVerticale()) {
         tastieraNascosta = false; aggiornaModoInput();   // il fuoco arriva dopo: la tastiera si apre già così
       } else {
         mantieniTastiera();
@@ -1622,7 +998,7 @@
         if (!si) return;
         stato.righe = statoIniziale().righe;   // di nuovo le righe vuote iniziali
         stato.listaNome = '';   // la lista resta salvata: si chiude soltanto
-        scriviProgramma('');
+        listeSalvate.scriviNome('');
         stato.blocco = 0;
         stato.gruppoBarre = 0;
         stato.lettura = 0;
@@ -1716,51 +1092,7 @@
     });
     $('verifica').addEventListener('keydown', function (e) { if (e.key === 'Escape') chiudiVerifica(); });
 
-    /* liste salvate */
-    $('btn-apri').addEventListener('click', function () {
-      if (!$('liste').hidden) { chiudiListe(); return; }
-      $('liste').hidden = false;
-      this.setAttribute('aria-expanded', 'true');
-      esitoListe('', ''); mostraListe();
-    });
-    $('btn-salva').addEventListener('click', salvaLista);
-    $('programma').addEventListener('input', function () {
-      stato.programma = this.value;
-      $('esito-programma').innerHTML = '';
-      salva();
-      aggiornaProgramma();
-    });
-    $('programma').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); this.blur(); }
-    });
-    $('aggiunta-testa').addEventListener('input', function () {
-      stato.aggiuntaTesta = this.value.slice(0, MAX_AGGIUNTA);
-      salva();
-      aggiornaAggiunta();
-      mostraNomeProgramma(stato.programma.trim());
-    });
-    $('aggiunta-testa').addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { e.preventDefault(); this.blur(); }
-    });
-    $('lista-salva-come').addEventListener('click', salvaComeLista);
-    $('lista-cerca').addEventListener('input', mostraListe);
-    $('elenco-liste').addEventListener('click', function (e) {
-      var b = e.target.closest('button');
-      if (!b) return;
-      if (b.dataset.apri !== undefined) apriLista(b.dataset.apri);
-      else if (b.dataset.elimina !== undefined) eliminaLista(b.dataset.elimina);
-    });
-    $('lista-esporta').addEventListener('click', esportaListe);
-    $('lista-importa').addEventListener('click', function () { $('lista-file').value = ''; $('lista-file').click(); });
-    $('lista-file').addEventListener('change', function () {
-      var f = this.files && this.files[0];
-      if (!f) return;
-      if (f.size > 5 * 1024 * 1024) { esitoListe('errore', 'Il file è troppo grande per essere un file di liste.'); return; }
-      var r = new FileReader();
-      r.onload = function () { importaListe(String(r.result)); };
-      r.onerror = function () { esitoListe('errore', 'Non riesco a leggere il file.'); };
-      r.readAsText(f);
-    });
+    listeSalvate.collega();
 
     var timerRidim = null;
     window.addEventListener('resize', function () {
@@ -1768,7 +1100,7 @@
       timerRidim = setTimeout(function () {
         daDisegnare.barre = daDisegnare.qr = true;   // la larghezza dei codici dipende dalla finestra
         disegnaSchedaAperta(); aggiornaBarraMobile();
-        largNome = 0; mostraNomeProgramma(stato.programma.trim());
+        listeSalvate.ridisegnaNome();
         if (!$('lettura').hidden) mostraLettura();
       }, 150);
     });
@@ -1802,7 +1134,7 @@
     $('mob-segno').hidden = !stato.barraSegno;
     $('programma').value = stato.programma;
     $('aggiunta-testa').value = stato.aggiuntaTesta;
-    aggiornaAggiunta();
+    listeSalvate.aggiornaAggiunta();
     chiavetta.applicaImpostazioni();
     applicaTema();
     applicaLeggero();
@@ -1812,7 +1144,7 @@
   applicaImpostazioni();
   costruisciTabella();
   collega();
-  collegaVoce();
+  dettatura.collega();
   aggiorna();
   mostraScheda();
   mostraVista();

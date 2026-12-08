@@ -20,6 +20,8 @@ const parti = {
   '/*VOCE*/': leggi('voce.js'),
   '/*CHIAVETTA*/': leggi('chiavetta.js'),
   '/*APP_CHIAVETTA*/': leggi('app-chiavetta.js'),
+  '/*APP_LISTE*/': leggi('app-liste.js'),
+  '/*APP_VOCE*/': leggi('app-voce.js'),
   '/*APP*/': leggi('app.js'),
 };
 for (const [segnaposto, codice] of Object.entries(parti)) {

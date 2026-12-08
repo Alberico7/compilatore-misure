@@ -37,7 +37,7 @@ npm run build      # crea compilatore-misure.html e sito/
 npm run firmware   # solo Windows: compila chiavetta/build/chiavetta.uf2 (strumenti dell'estensione Pico per VS Code)
 ```
 
-- Sorgenti in `src/`: `template.html`, `logica.js` (conversione, validazione, Code 128, QR, prova lettore), `dettato.js` (parole → valori), `voce.js` (Vosk), `chiavetta.js` (protocollo, Web Bluetooth, WebUSB), `app-chiavetta.js` (scheda Chiavetta), `tabelle-md.js` (tabelle del LEGGIMI nella guida), `app.js` (pagina, liste salvate, confronto), `sw.js` (service worker per l'uso senza rete: `build.js` ci scrive l'elenco dei file e la loro impronta).
+- Sorgenti in `src/`: `template.html`, `logica.js` (conversione, validazione, Code 128, QR, prova lettore), `dettato.js` (parole → valori), `voce.js` (Vosk), `chiavetta.js` (protocollo, Web Bluetooth, WebUSB), `app-chiavetta.js` (scheda Chiavetta), `app-liste.js` (liste salvate e nome del programma), `app-voce.js` (dettatura: 🎤, modi e comandi), `tabelle-md.js` (tabelle del LEGGIMI nella guida), `app.js` (pagina: tabella, codici, lettura, confronto, Impostazioni), `sw.js` (service worker per l'uso senza rete: `build.js` ci scrive l'elenco dei file e la loro impronta).
 - Firmware della chiavetta in `chiavetta/` (C, pico-sdk 2.3.1).
 - Documenti di progetto in `docs/`.
 - A ogni push su `main`, GitHub Actions compila il firmware, esegue i test e pubblica `sito/` (con `chiavetta.uf2`) su GitHub Pages.
