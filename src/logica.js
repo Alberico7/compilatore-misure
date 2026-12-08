@@ -270,15 +270,16 @@ var Logica = (function () {
   /* SVG del codice a barre. modulo = px per modulo; zona di rispetto 10 moduli per lato. */
   function code128Svg(testo, modulo, altezza) {
     modulo = modulo || 3; altezza = altezza || 80;
-    var larg = code128Larghezze(testo), quiet = 10, x = quiet, rett = [];
+    /* tutte le barre in una sola traccia: un elemento per codice invece di uno per barra (docs/2026-12-08-modo-leggero.md) */
+    var larg = code128Larghezze(testo), quiet = 10, x = quiet, barre = [];
     for (var i = 0; i < larg.length; i++) {
-      if (i % 2 === 0) rett.push('<rect x="' + x + '" y="0" width="' + larg[i] + '" height="1"/>');
+      if (i % 2 === 0) barre.push('M' + x + ' 0h' + larg[i] + 'v1h-' + larg[i] + 'z');
       x += larg[i];
     }
     var tot = x + quiet;
     return '<svg xmlns="http://www.w3.org/2000/svg" class="barcode" width="' + tot * modulo + '" height="' + altezza +
       '" viewBox="0 0 ' + tot + ' 1" preserveAspectRatio="none" shape-rendering="crispEdges" role="img" aria-label="Codice ' + testo + '">' +
-      '<rect width="' + tot + '" height="1" fill="#fff"/><g fill="#000">' + rett.join('') + '</g></svg>';
+      '<rect width="' + tot + '" height="1" fill="#fff"/><path fill="#000" d="' + barre.join('') + '"/></svg>';
   }
 
   /* ---------------- QR a blocchi ---------------- */

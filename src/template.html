@@ -78,6 +78,9 @@
 button:active { filter: brightness(1.15); }
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+/* modo leggero (docs/2026-12-08-modo-leggero.md): niente ombre, animazioni né scorrimento animato */
+html[data-leggero] { scroll-behavior: auto !important; }
+html[data-leggero] *, html[data-leggero] *::before, html[data-leggero] *::after { box-shadow: none !important; transition: none !important; animation: none !important; }
 body {
   margin: 0; background: var(--sfondo); color: var(--testo);
   font: 17px/1.45 var(--carattere);
@@ -184,7 +187,8 @@ table.misure input.avviso { border-color: var(--bordo-avviso); background: var(-
 .cornice svg.qr { height: auto; }
 
 /* codici a barre */
-.griglia-barre { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border-top: 1px solid var(--bordo); }
+.griglia-barre { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+#pezzi-barre { border-top: 1px solid var(--bordo); }
 .cella-barra { padding: 14px 10px 12px; border-bottom: 1px solid var(--bordo); text-align: center; break-inside: avoid; min-width: 0; }
 .cella-barra:nth-child(odd) { border-right: 1px solid var(--bordo); }
 .etichetta { font-weight: 700; font-size: 17px; }
@@ -207,6 +211,7 @@ table.misure input.avviso { border-color: var(--bordo-avviso); background: var(-
 .check input { width: 22px; height: 22px; }
 .navigazione { display: flex; align-items: center; gap: 12px; justify-content: center; margin: 8px 0; flex-wrap: wrap; }
 .navigazione .stato { font-size: 22px; font-weight: 700; min-width: 160px; text-align: center; }
+#nav-barre { scroll-margin-top: 64px; }
 .info-blocco { text-align: center; font-size: 17px; margin-bottom: 8px; }
 .info-blocco b { color: var(--accento); }
 .area-qr { display: flex; justify-content: center; padding: 8px 0; }
@@ -678,6 +683,23 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
       <p class="nota">Firmware per il Pico 2 W: <a href="https://alberico7.github.io/compilatore-misure/chiavetta.uf2" download>scarica chiavetta.uf2</a> (versione <b id="ch-versione"></b>).
           Per installarlo tieni premuto <b>BOOTSEL</b> sul Pico, collegalo al PC e copia il file nell'unità <b>RP2350</b> che compare.
           Collegamenti e istruzioni complete: <a href="https://github.com/Alberico7/compilatore-misure/blob/main/chiavetta/LEGGIMI.md" target="_blank" rel="noopener">LEGGIMI della chiavetta</a>. Il firmware contiene componenti di terze parti: <a href="https://alberico7.github.io/compilatore-misure/chiavetta-licenze.txt" target="_blank" rel="noopener">licenze</a>.</p>
+    </section>
+
+    <section class="blocco gruppo-imp" id="imp-dispositivo" aria-labelledby="titolo-imp-dispositivo">
+      <h2 id="titolo-imp-dispositivo">Dispositivo</h2>
+      <div class="impostazioni">
+        <label class="campo"><span>Modo leggero</span>
+          <select id="leggero">
+            <option value="auto">Automatico</option>
+            <option value="si">Sempre</option>
+            <option value="no">Mai</option>
+          </select>
+        </label>
+      </div>
+      <p class="nota" id="leggero-stato"></p>
+      <p class="nota">Per i telefoni e i tablet con poca memoria: i codici a barre si vedono 20 alla volta, senza animazioni, e la dettatura non c'è.
+        <b>Automatico</b> lo accende se il browser dice di avere 2 GB di memoria o meno; Firefox non lo dice, lì scegli <b>Sempre</b>.
+        Se la dettatura era già preparata, la sua memoria si libera ricaricando la pagina.</p>
     </section>
 
     <section class="blocco gruppo-imp" id="sez-prova" aria-labelledby="titolo-imp-prova">

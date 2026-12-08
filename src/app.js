@@ -23,6 +23,8 @@
       listaNome: '',     // lista salvata aperta nella tabella ('' = nessuna)
       programma: '',     // nome del programma scritto sopra la tabella (docs/2026-11-23-casella-nome-programma.md)
       barraSegno: false,    // tasto ± nella barra del telefono (docs/2026-11-26-tasti-su-giu.md)
+      leggero: 'auto',      // modo leggero: 'auto' | 'si' | 'no' (docs/2026-12-08-modo-leggero.md)
+      gruppoBarre: 0,       // gruppo di codici a barre aperto, nel modo leggero
       aggiuntaTesta: '.t',  // aggiunta al nome per l'affilatura in testa, '' = niente secondo codice (docs/2026-11-24-aggiunta-affilatura-impostabile.md)
       schedaChiavetta: true,  // segno: lo spostamento una tantum sulla Chiavetta è già fatto
       pausaInvio30: true,     // segno: il passaggio una tantum da 200 a 30 ms dopo INVIO è già fatto
@@ -71,6 +73,7 @@
         /* docs/2026-11-23-casella-nome-programma.md: chi aveva una lista aperta trova il suo nome nella casella */
         if (s.programma === undefined) base.programma = s.listaNome;
         base.programma = typeof base.programma === 'string' ? base.programma : '';
+        if (['auto', 'si', 'no'].indexOf(base.leggero) < 0) base.leggero = 'auto';
         base.aggiuntaTesta = typeof base.aggiuntaTesta === 'string' ? base.aggiuntaTesta.slice(0, MAX_AGGIUNTA) : '.t';
         /* docs/2026-11-23-gradi-e-dati.md: una volta sola, con i 2 / 2 di prima e la tabella vuota, si passa
            a 0 / 1 come in macchina. Con dei valori scritti restano: cambiarli cambierebbe quello che si scrive. */
@@ -151,6 +154,26 @@
     b.setAttribute('aria-pressed', String(stato.tema === 'chiaro'));
     b.setAttribute('aria-label', etichetta);
     b.title = etichetta;
+  }
+
+  /* ---------- modo leggero (docs/2026-12-08-modo-leggero.md) ----------
+     Per i dispositivi con poca memoria: codici a barre a gruppi, niente ombre né scorrimento animato, niente dettatura.
+     "auto": acceso se il browser dice di avere 2 GB o meno (navigator.deviceMemory: Firefox e Safari non lo dicono). */
+  var CODICI_PER_GRUPPO = 20;
+  function memoriaDichiarata() { var m = navigator.deviceMemory; return typeof m === 'number' && m > 0 ? m : 0; }
+  function leggero() {
+    if (stato.leggero !== 'auto') return stato.leggero === 'si';
+    var m = memoriaDichiarata();
+    return m > 0 && m <= 2;
+  }
+  function applicaLeggero() {
+    var acceso = leggero(), m = memoriaDichiarata();
+    if (acceso) document.documentElement.setAttribute('data-leggero', '');
+    else document.documentElement.removeAttribute('data-leggero');
+    $('leggero').value = stato.leggero;
+    $('leggero-stato').textContent = 'Ora è ' + (acceso ? 'acceso' : 'spento') + '. ' +
+      (m ? 'Memoria dichiarata dal browser: ' + String(m).replace('.', ',') + ' GB.' : 'Il browser non dice quanta memoria ha.');
+    mostraVoce();
   }
 
   /* ---------- pagina Impostazioni (docs/2026-12-06-pagina-impostazioni.md) ----------
@@ -292,6 +315,7 @@
     var imp = { modo: stato.modo, decGra: stato.decGra, decDat: stato.decDat };
     analisi = Logica.analizza(usate, imp);
     blocchi = analisi.valido ? Logica.blocchiQR(analisi.valori, stato.coppieBlocco, stato.invioFinale) : [];
+    $('btn-lettura').disabled = !analisi.valido;   // anche se i codici aspettano a disegnarsi
     var segni = segniAvvisi();
 
     for (var i = 0; i < stato.righe.length; i++) {
@@ -339,10 +363,28 @@
     if (subito) disegnaSchedaAperta();
     else timerSezione2 = setTimeout(disegnaSchedaAperta, 333);
   }
+  /* docs/2026-12-08-codici-solo-quando-servono.md: codici a barre e QR aspettano finché sono aperte le Impostazioni o
+     la sezione 2 è lontana dallo schermo (più di uno schermo sopra o sotto). Quando si avvicina, osservaCodici la
+     disegna. La Chiavetta è solo testo: si aggiorna sempre. */
+  function sezione2Vicina() {
+    if (inImpostazioni()) return false;
+    if (!window.IntersectionObserver) return true;   // nessuno avviserebbe quando si avvicina: si disegna subito
+    var r = $('sez-codici').getBoundingClientRect(), alto = window.innerHeight;
+    return r.bottom > -alto && r.top < 2 * alto;
+  }
+  /* La misura può cadere a metà di un cambio (la tabella appena allungata, prima dello scorrimento): si ricontrolla
+     al prossimo fotogramma. Se anche lì è lontana, l'osservatore ha visto lo stesso e avviserà quando si avvicina. */
+  var ricontrollo = false;
+  function ricontrollaSezione2() {
+    if (ricontrollo || !window.requestAnimationFrame) return;
+    ricontrollo = true;
+    requestAnimationFrame(function () { ricontrollo = false; if (sezione2Vicina()) disegnaSchedaAperta(); });
+  }
   function disegnaSchedaAperta() {
     clearTimeout(timerSezione2); timerSezione2 = null;
     var s = stato.scheda;
     if (!daDisegnare[s]) return;
+    if (s !== 'chiavetta' && !sezione2Vicina()) { ricontrollaSezione2(); return; }   // resta da disegnare
     daDisegnare[s] = false;
     if (s === 'barre') mostraBarre();
     else if (s === 'qr') mostraQR();
@@ -419,18 +461,125 @@
     return Math.max(2, Math.min(massimo, Math.floor(larghezza / moduli)));
   }
 
+  /* docs/2026-12-08-modo-leggero.md: si rifanno solo i codici cambiati (ognuno ricorda in data-k cosa mostra).
+     Nel modo leggero si vede un gruppo di CODICI_PER_GRUPPO alla volta, con ◀ ▶ sopra e sotto. */
+  function navGruppi(dove, g, gruppi, da, a, n) {
+    var el = $(dove);
+    var html = gruppi > 1 ? '<button type="button" data-gruppo="-1"' + (g === 0 ? ' disabled' : '') + '>◀ Precedente</button>' +
+      '<span class="stato">Codici ' + (da + 1) + '–' + a + ' di ' + n + '</span>' +
+      '<button type="button" data-gruppo="1"' + (g === gruppi - 1 ? ' disabled' : '') + '>Successivo ▶</button>' : '';
+    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; el.hidden = !html; }
+  }
+  /* docs/2026-12-08-codici-solo-quando-servono.md: i codici stanno in pezzi da CODICI_PER_GRUPPO (i gruppi del modo
+     leggero). Si riempiono solo i pezzi vicini allo schermo (entro uno schermo sopra o sotto); gli altri restano vuoti,
+     alti come se fossero pieni, così la pagina non salta. Nel modo leggero c'è un pezzo solo, il gruppo aperto. */
+  var guardaPezzi = null;    // IntersectionObserver dei pezzi (null: il browser non lo ha, si disegna tutto)
+  var stampa = false;        // durante la stampa tutti i pezzi pieni
+  var misuraBarre = { chiave: '', largCella: 0, altRiga: 0, colonne: 2 };
+  function staccaPezzi() { if (guardaPezzi) guardaPezzi.disconnect(); }   // non resta collegato a pezzi tolti dalla pagina
+  function svuotaBarre() {
+    staccaPezzi();
+    $('uscita-barre').innerHTML = '';
+    daDisegnare.barre = true;
+  }
   function mostraBarre() {
-    $('btn-lettura').disabled = !analisi.valido;
-    if (!analisi.valido) { $('uscita-barre').innerHTML = messaggioNonPronto(); return; }
-    var largCella = Math.max(200, ($('uscita-barre').clientWidth || 600) / (schermoStretto() ? 1 : 2) - 36);
-    var h = analisi.valori.map(function (v, i) {
-      return '<div class="cella-barra" data-indice="' + i + '">' +
-        '<div class="etichetta">' + etichetta(v) + '</div>' +
-        '<div class="cornice">' + Logica.code128Svg(v.cifre, moduloBarre(v.cifre, largCella, 3), 72) + '</div>' +
+    var uscita = $('uscita-barre');
+    if (!analisi.valido) { staccaPezzi(); uscita.innerHTML = messaggioNonPronto(); return; }
+    var valori = analisi.valori, n = valori.length, tutti = stampa || !leggero(), g = 0, gruppi = 1;
+    if (!tutti) {
+      gruppi = Math.ceil(n / CODICI_PER_GRUPPO);
+      g = stato.gruppoBarre = Math.min(Math.max(0, stato.gruppoBarre | 0), gruppi - 1);
+    }
+    var contenitore = $('pezzi-barre');
+    if (!contenitore || contenitore.dataset.tutti !== String(tutti)) {   // primo disegno o cambio di modo
+      staccaPezzi();
+      uscita.innerHTML = '<div class="navigazione" id="nav-barre" hidden></div><div id="pezzi-barre" data-tutti="' + tutti + '"></div>' +
+        '<div class="navigazione" id="nav-barre-sotto" hidden></div>';
+      contenitore = $('pezzi-barre');
+    }
+    var da = g * CODICI_PER_GRUPPO, a = Math.min(n, da + CODICI_PER_GRUPPO);
+    navGruppi('nav-barre', g, gruppi, da, a, n);
+    navGruppi('nav-barre-sotto', g, gruppi, da, a, n);
+    var colonne = schermoStretto() ? 1 : 2, largCella = Math.max(200, (uscita.clientWidth || 600) / colonne - 36);
+    if (misuraBarre.chiave !== largCella + '|' + colonne) misuraBarre = { chiave: largCella + '|' + colonne, largCella: largCella, altRiga: 0, colonne: colonne };
+    var pezzi = contenitore.children, quanti = tutti ? Math.ceil(n / CODICI_PER_GRUPPO) : 1;
+    while (pezzi.length > quanti) { if (guardaPezzi) guardaPezzi.unobserve(contenitore.lastChild); contenitore.removeChild(contenitore.lastChild); }
+    while (pezzi.length < quanti) {
+      var nuovo = document.createElement('div');
+      nuovo.className = 'griglia-barre';
+      contenitore.appendChild(nuovo);
+      if (guardaPezzi && tutti) guardaPezzi.observe(nuovo);
+    }
+    var sempre = !tutti || !guardaPezzi || stampa, nuovi = [];
+    for (var p = 0; p < quanti; p++) {
+      pezzi[p].dataset.pezzo = tutti ? p : g;
+      if (!sempre && pezzi[p].dataset.vicino === undefined) { nuovi.push(pezzi[p]); disegnaPezzo(pezzi[p], false); }
+    }
+    /* pezzi nuovi: vicini o no si decide subito (l'osservatore risponde solo al prossimo fotogramma), dopo aver dato
+       a tutti l'altezza da vuoti; poi l'osservatore corregge */
+    var alto = window.innerHeight;
+    nuovi.forEach(function (x) { var r = x.getBoundingClientRect(); x.dataset.vicino = r.bottom > -alto && r.top < 2 * alto ? '1' : ''; });
+    // prima i pezzi pieni, che misurano l'altezza di una riga (cambia con la larghezza), poi quelli vuoti che la usano
+    for (p = 0; p < quanti; p++) if (sempre || pezzi[p].dataset.vicino === '1') disegnaPezzo(pezzi[p], sempre);
+    for (p = 0; p < quanti; p++) if (!sempre && pezzi[p].dataset.vicino !== '1') disegnaPezzo(pezzi[p], false);
+  }
+  /* Un pezzo: pieno se vicino allo schermo (o se "sempre"), altrimenti vuoto e alto come pieno. */
+  function disegnaPezzo(pezzo, sempre) {
+    var valori = analisi.valori, da = +pezzo.dataset.pezzo * CODICI_PER_GRUPPO, a = Math.min(valori.length, da + CODICI_PER_GRUPPO);
+    var righe = Math.ceil((a - da) / misuraBarre.colonne);
+    if (!sempre && pezzo.dataset.vicino !== '1') {
+      if (pezzo.firstChild) pezzo.textContent = '';
+      pezzo.style.height = righe * (misuraBarre.altRiga || 190) + 'px';
+      return;
+    }
+    pezzo.style.height = '';
+    var celle = pezzo.children;
+    for (var i = da; i < a; i++) {
+      var v = valori[i], modulo = moduloBarre(v.cifre, misuraBarre.largCella, 3);
+      var k = i + '|' + v.tipo + v.coppia + '|' + v.cifre + '|' + v.display + '|' + modulo;
+      var el = celle[i - da];
+      if (!el) { el = document.createElement('div'); el.className = 'cella-barra'; pezzo.appendChild(el); }
+      if (el.dataset.k === k) continue;
+      el.dataset.k = k;
+      el.dataset.indice = i;
+      el.innerHTML = '<div class="etichetta">' + etichetta(v) + '</div>' +
+        '<div class="cornice">' + Logica.code128Svg(v.cifre, modulo, 72) + '</div>' +
         '<div class="valore">' + (v.cifre.charAt(0) === '-' ? '⚠ ' : '') + esc(v.display) + '</div>' +
-        '<div class="cifre">cifre: ' + esc(v.cifre) + '</div></div>';
-    }).join('');
-    $('uscita-barre').innerHTML = '<div class="griglia-barre">' + h + '</div>';
+        '<div class="cifre">cifre: ' + esc(v.cifre) + '</div>';
+    }
+    while (celle.length > a - da) pezzo.removeChild(pezzo.lastChild);
+    // altezza di una riga di codici, dal primo pezzo pieno visibile: serve ai pezzi vuoti
+    if (!misuraBarre.altRiga && righe && pezzo.offsetHeight) misuraBarre.altRiga = pezzo.offsetHeight / righe;
+  }
+  function osservaCodici() {
+    if (!window.IntersectionObserver) return;
+    new IntersectionObserver(function (voci) {
+      if (voci[voci.length - 1].isIntersecting) disegnaSchedaAperta();
+    }, { rootMargin: '100% 0px' }).observe($('sez-codici'));
+    guardaPezzi = new IntersectionObserver(function (voci) {
+      voci.forEach(function (v) {
+        var vicino = v.isIntersecting ? '1' : '';
+        if (v.target.dataset.vicino === vicino) return;
+        v.target.dataset.vicino = vicino;
+        // valori cambiati nel frattempo o Impostazioni aperte: ci pensa il ridisegno della scheda
+        if (!daDisegnare.barre && analisi.valido && !inImpostazioni() && v.target.parentNode) disegnaPezzo(v.target, false);
+      });
+    }, { rootMargin: '100% 0px' });
+    /* in stampa (solo dal file sul PC) tutti i codici */
+    window.addEventListener('beforeprint', function () {
+      stampa = true;
+      if (stato.scheda === 'barre' && analisi.valido) { daDisegnare.barre = false; mostraBarre(); }
+    });
+    window.addEventListener('afterprint', function () {
+      stampa = false;
+      if (stato.scheda === 'barre') { svuotaBarre(); disegnaSchedaAperta(); }
+    });
+  }
+  function spostaGruppo(d, sotto) {
+    stato.gruppoBarre += d;
+    mostraBarre();
+    salva();
+    if (sotto) { var n = $('nav-barre'); if (n && !n.hidden) n.scrollIntoView(); }   // dal fondo si torna al primo codice del gruppo
   }
 
   function latoQR() {
@@ -472,8 +621,9 @@
       $('tab-' + s).setAttribute('aria-selected', String(stato.scheda === s));
       $('pannello-' + s).hidden = stato.scheda !== s;
     });
-    // i codici a barre possono essere un migliaio: chiusa la scheda si tolgono, e si ridisegnano quando si riapre
-    if (stato.scheda !== 'barre' && $('uscita-barre').firstChild) { $('uscita-barre').innerHTML = ''; daDisegnare.barre = true; }
+    // chiusa la scheda, codici a barre e QR si tolgono dalla pagina e si ridisegnano quando si riapre
+    if (stato.scheda !== 'barre' && $('uscita-barre').firstChild) svuotaBarre();
+    if (stato.scheda !== 'qr' && $('uscita-qr').firstChild) { $('uscita-qr').innerHTML = ''; $('uscita-qr').dataset.html = ''; daDisegnare.qr = true; }
     disegnaSchedaAperta();   // la scheda appena aperta, se è rimasta indietro
   }
 
@@ -486,18 +636,25 @@
       }
     } catch (e) {}
   }
-  function apriLettura() {
-    if (!analisi.valido) return;
-    $('lettura').hidden = false;
+  /* "Uno alla volta" e "Confronta con la macchina": finestra sopra la pagina, che non scorre, e schermo acceso. */
+  function apriFinestra(id) {
+    $(id).hidden = false;
     document.body.style.overflow = 'hidden';
     tieniAcceso();
+  }
+  function chiudiFinestra(id) {
+    $(id).hidden = true;
+    document.body.style.overflow = '';
+    if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+  }
+  function apriLettura() {
+    if (!analisi.valido) return;
+    apriFinestra('lettura');
     mostraLettura();
     $('lettura-succ').focus();
   }
   function chiudiLettura() {
-    $('lettura').hidden = true;
-    document.body.style.overflow = '';
-    if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+    chiudiFinestra('lettura');
     $('btn-lettura').focus();
   }
   function mostraLettura() {
@@ -535,16 +692,12 @@
   function firmaValori() { return analisi.valido ? analisi.valori.map(function (v) { return v.cifre; }).join(' ') : ''; }
   function apriVerifica() {
     if (!analisi.valido) return;
-    $('verifica').hidden = false;
-    document.body.style.overflow = 'hidden';
-    tieniAcceso();
+    apriFinestra('verifica');
     mostraVerifica();
     $('verifica-chiudi').focus();
   }
   function chiudiVerifica() {
-    $('verifica').hidden = true;
-    document.body.style.overflow = '';
-    if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+    chiudiFinestra('verifica');
     var b = $('btn-verifica');
     if (b) b.focus();
   }
@@ -813,7 +966,7 @@
       stato.modo = l.modo; stato.decGra = l.decGra; stato.decDat = l.decDat;
       stato.listaNome = l.nome;
       scriviProgramma(l.nome);
-      stato.blocco = 0; stato.lettura = 0;
+      stato.blocco = 0; stato.lettura = 0; stato.gruppoBarre = 0;
       avvisoTabella = '';
       applicaImpostazioni();
       costruisciTabella();
@@ -1034,6 +1187,13 @@
   var MSG_PREPARA = 'Preparazione della dettatura…';
   var SEPARATORI = ['avanti', 'poi', 'prossimo'];
 
+  /* Nel modo leggero la dettatura non c'è: il modello occupa circa 91 MB (docs/2026-12-08-modo-leggero.md). */
+  function voceAttiva() { return Voce.disponibile() && !leggero(); }
+  function mostraVoce() {
+    var si = voceAttiva();
+    if (!si) { if (ascoltoContinuo) fermaContinuo(''); else if (tastoPremuto) finisciPremi(); }
+    $('voce').hidden = $('voce-impostazioni').hidden = $('mob-voce').hidden = !si;
+  }
   function mostraStatoVoce(html) { $('voce-stato').innerHTML = html; }
   function aggiornaPulsanteVoce() {
     var t = $('btn-voce-testo'), ascolto = statoVoce === 'ascolto';
@@ -1207,7 +1367,7 @@
   /* All'apertura della pagina, se il modello è già nel dispositivo e la pagina è in primo piano. */
   var preparazioneRimandata = false;
   function preparaInAnticipo() {
-    if (!stato.vocePrepara || statoVoce !== 'spento' || preparazione) return;
+    if (!stato.vocePrepara || statoVoce !== 'spento' || preparazione || !voceAttiva()) return;
     if (document.visibilityState === 'hidden') { preparazioneRimandata = true; return; }
     preparazioneRimandata = false;
     preparaVoce(true);
@@ -1222,7 +1382,7 @@
 
   /* Modo "tieni premuto". */
   function iniziaPremi() {
-    if (tastoPremuto) return;
+    if (tastoPremuto || !voceAttiva()) return;
     tastoPremuto = true;
     nascondiTastiera();
     if (attesaTocco) return; // la preparazione in corso vedrà il tasto premuto
@@ -1265,6 +1425,7 @@
 
   /* Modo "più valori". */
   function avviaContinuo() {
+    if (!voceAttiva()) return;
     nascondiTastiera();
     if (attesaTocco) return;
     attesaTocco = true;
@@ -1305,9 +1466,7 @@
 
   function collegaVoce() {
     if (!Voce.disponibile()) return;
-    $('voce').hidden = false;
-    $('voce-impostazioni').hidden = false;
-    $('mob-voce').hidden = false;
+    mostraVoce();
     [$('btn-voce'), $('mob-voce')].forEach(function (b) {
       b.addEventListener('pointerdown', function (e) {
         e.preventDefault(); // il cursore resta nella casella
@@ -1335,10 +1494,10 @@
     $('voce-prepara').addEventListener('change', function () { stato.vocePrepara = this.checked; salva(); preparaInAnticipo(); });
     /* barra spaziatrice tenuta premuta nella tabella (modo "tieni premuto", sul PC) */
     $('corpo-tabella').addEventListener('keydown', function (e) {
-      if (e.key === ' ' && stato.voceModo === 'premi') { e.preventDefault(); if (!e.repeat) iniziaPremi(); }
+      if (e.key === ' ' && stato.voceModo === 'premi' && voceAttiva()) { e.preventDefault(); if (!e.repeat) iniziaPremi(); }
     });
     $('corpo-tabella').addEventListener('keyup', function (e) {
-      if (e.key === ' ' && stato.voceModo === 'premi') { e.preventDefault(); finisciPremi(); }
+      if (e.key === ' ' && stato.voceModo === 'premi' && voceAttiva()) { e.preventDefault(); finisciPremi(); }
     });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState !== 'hidden') { if (preparazioneRimandata) preparaInAnticipo(); return; }
@@ -1466,6 +1625,7 @@
         stato.listaNome = '';   // la lista resta salvata: si chiude soltanto
         scriviProgramma('');
         stato.blocco = 0;
+        stato.gruppoBarre = 0;
         stato.lettura = 0;
         avvisoTabella = '';
         $('prova').value = '';
@@ -1510,6 +1670,14 @@
       aggiorna();
     });
     $('invio-finale').addEventListener('change', function () { stato.invioFinale = this.checked; aggiorna(); });
+    $('leggero').addEventListener('change', function () {
+      stato.leggero = this.value; salva(); applicaLeggero();
+      svuotaBarre();   // si ridisegnano tornando ai valori
+    });
+    $('uscita-barre').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-gruppo]');
+      if (b && !b.disabled) spostaGruppo(+b.dataset.gruppo, !!b.closest('#nav-barre-sotto'));
+    });
 
     /* lettura uno alla volta */
     $('btn-lettura').addEventListener('click', apriLettura);
@@ -1638,6 +1806,7 @@
     aggiornaAggiunta();
     chiavetta.applicaImpostazioni();
     applicaTema();
+    applicaLeggero();
   }
 
   carica();
@@ -1648,5 +1817,6 @@
   aggiorna();
   mostraScheda();
   mostraVista();
+  osservaCodici();
   registraSenzaRete();
 })();

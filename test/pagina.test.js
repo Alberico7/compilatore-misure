@@ -127,15 +127,29 @@ async function incollaExcel(page, coppie, riga = 0, col = 0) {
 /* Mentre si scrive, la scheda aperta si ridisegna un terzo di secondo dopo l'ultimo tasto
    (docs/2026-11-23-dettatura-non-preparata.md): prima di leggere i codici si aspetta. */
 const PAUSA_SEZIONE2 = 450;
+/* I codici si disegnano solo con la sezione 2 vicina allo schermo, e a pezzi da 20 vicini allo schermo
+   (docs/2026-12-08-codici-solo-quando-servono.md): si scorre fino alla sezione 2 e si aspetta il disegno. */
+async function vediCodici(page) {
+  await page.evaluate(() => new Promise((ok) => {
+    document.getElementById('uscita-barre').scrollIntoView();
+    requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(ok, 0)));
+  }));
+}
 async function leggiBarre(page) {
   await page.waitForTimeout(PAUSA_SEZIONE2);
-  const celle = page.locator('#uscita-barre .cella-barra');
-  const n = await celle.count();
+  await vediCodici(page);
   const letti = [], etichette = [];
-  for (let i = 0; i < n; i++) {
-    const c = celle.nth(i);
-    letti.push(await decodifica(await c.locator('svg').screenshot(), BarcodeFormat.CODE_128));
-    etichette.push((await c.locator('.etichetta').innerText()).trim());
+  const nPezzi = await page.locator('#pezzi-barre > .griglia-barre').count();
+  for (let p = 0; p < nPezzi; p++) {
+    await page.evaluate((p) => document.querySelectorAll('#pezzi-barre > .griglia-barre')[p].scrollIntoView(), p);
+    await page.waitForFunction((p) => document.querySelectorAll('#pezzi-barre > .griglia-barre')[p].children.length > 0, p);
+    const celle = page.locator('#pezzi-barre > .griglia-barre').nth(p).locator('.cella-barra');
+    const n = await celle.count();
+    for (let i = 0; i < n; i++) {
+      const c = celle.nth(i);
+      letti.push(await decodifica(await c.locator('svg').screenshot(), BarcodeFormat.CODE_128));
+      etichette.push((await c.locator('.etichetta').innerText()).trim());
+    }
   }
   return { letti, etichette };
 }
@@ -303,6 +317,220 @@ test('pagina più leggera: si disegna solo la scheda aperta, e mentre si scrive 
   });
   const salvato = await page.evaluate(() => JSON.parse(localStorage.getItem('compilatore-misure-v1')).righe[1][0]);
   assert.equal(salvato, '23');
+  assert.deepEqual(page.erroriJs, []);
+  await page.context().close();
+});
+
+/* ---------- modo leggero (docs/2026-12-08-modo-leggero.md) ---------- */
+test('codici a barre: una traccia per codice; cambiando un valore si rifà solo quel codice', async () => {
+  const page = await nuovaPagina();
+  await page.setViewportSize({ width: 1200, height: 2400 });   // i 2 pezzi da 20 tutti vicini allo schermo
+  const { coppie } = generaCoppie(20, 11);
+  await incollaExcel(page, coppie);
+  await page.waitForTimeout(PAUSA_SEZIONE2);
+  await vediCodici(page);
+  const forme = await page.$$eval('#uscita-barre svg', (ss) => ss.map((s) => s.querySelectorAll('rect').length + '/' + s.querySelectorAll('path').length));
+  assert.equal(forme.length, 40);
+  assert.ok(forme.every((f) => f === '1/1'), 'solo lo sfondo bianco e una traccia per le barre: ' + forme[0]);
+  await page.evaluate(() => { window.__prima = Array.from(document.querySelectorAll('#uscita-barre .cella-barra svg')); });
+  await page.fill('#cella-5-1', '12.34');
+  await page.waitForTimeout(PAUSA_SEZIONE2);
+  await vediCodici(page);
+  const rifatti = await page.evaluate(() => Array.from(document.querySelectorAll('#uscita-barre .cella-barra svg'))
+    .map((s, i) => (s === window.__prima[i] ? -1 : i)).filter((i) => i >= 0));
+  assert.deepEqual(rifatti, [11], 'solo il Dato 6');
+  const { letti } = await leggiBarre(page);
+  assert.equal(letti[11], '1234');
+  assert.deepEqual(page.erroriJs, []);
+  await page.context().close();
+});
+
+/* Pagina con la memoria dichiarata dal browser (navigator.deviceMemory) a piacere: null = non la dice, come Firefox. */
+async function paginaMemoria(memoria, { telefono = false } = {}) {
+  const ctx = await browser.newContext(telefono
+    ? { viewport: { width: 800, height: 1280 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' }
+    : { viewport: { width: 1200, height: 900 }, reducedMotion: 'reduce' });
+  await ctx.addInitScript((m) => {
+    Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => (m === null ? undefined : m), configurable: true });
+    window.__motoreVoceSimulato = () => ({});   // la dettatura risulta disponibile anche dal file
+  }, memoria);
+  const page = await ctx.newPage();
+  page.erroriJs = [];
+  page.on('pageerror', (e) => page.erroriJs.push(e.message));
+  await page.goto(PAGINA);
+  return page;
+}
+
+test('modo leggero automatico: acceso con 2 GB o meno, spento con di più o se il browser non lo dice', async () => {
+  for (const [memoria, acceso, testo] of [[2, true, /acceso.*2 GB/], [0.5, true, /acceso.*0,5 GB/], [4, false, /spento.*4 GB/], [null, false, /spento.*non dice/]]) {
+    const page = await paginaMemoria(memoria);
+    assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-leggero')), acceso, 'memoria ' + memoria);
+    assert.equal(await page.locator('#voce').isVisible(), !acceso, 'dettatura con memoria ' + memoria);
+    await apriImpostazioni(page);
+    assert.equal(await page.inputValue('#leggero'), 'auto');
+    assert.match(await page.innerText('#leggero-stato'), testo);
+    assert.equal(await page.locator('#voce-impostazioni').isVisible(), !acceso);
+    assert.deepEqual(page.erroriJs, []);
+    await page.context().close();
+  }
+});
+
+test('modo leggero: codici a gruppi di 20 con ◀ ▶ sopra e sotto, gruppo ricordato, niente che cresce', async () => {
+  const page = await paginaMemoria(8);
+  await apriImpostazioni(page);
+  await page.selectOption('#leggero', 'si');
+  assert.match(await page.innerText('#leggero-stato'), /acceso/);
+  await tornaAiValori(page);
+  await usaDecimali(page, [2, 2]);
+  await page.click('#tab-barre');
+  assert.equal(await page.locator('#voce').isVisible(), false, 'niente dettatura');
+  const { coppie, attese } = generaCoppie(500, 5);
+  await incollaExcel(page, coppie);
+  const gruppo = async () => ({
+    sopra: (await page.innerText('#nav-barre .stato')).trim(),
+    sotto: (await page.innerText('#nav-barre-sotto .stato')).trim(),
+    codici: await page.locator('#uscita-barre .cella-barra').count(),
+  });
+  await page.waitForTimeout(PAUSA_SEZIONE2);
+  assert.deepEqual(await gruppo(), { sopra: 'Codici 1–20 di 1000', sotto: 'Codici 1–20 di 1000', codici: 20 });
+  assert.equal(await page.locator('#nav-barre [data-gruppo="-1"]').isDisabled(), true, 'al primo gruppo ◀ è spento');
+  await page.click('#nav-barre [data-gruppo="1"]');
+  assert.equal((await gruppo()).sopra, 'Codici 21–40 di 1000');
+  const { letti, etichette } = await leggiBarre(page);
+  assert.deepEqual(letti, attese.slice(20, 40), 'il secondo gruppo, decodificato');
+  assert.equal(etichette[0], 'Grado 11');
+  await page.click('#nav-barre-sotto [data-gruppo="1"]');
+  assert.equal((await gruppo()).sopra, 'Codici 41–60 di 1000');
+  // il gruppo resta dopo la ricarica; oltre l'ultimo si ferma all'ultimo
+  await page.reload();
+  await page.waitForTimeout(PAUSA_SEZIONE2);
+  assert.equal((await gruppo()).sopra, 'Codici 41–60 di 1000');
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('compilatore-misure-v1'));
+    s.gruppoBarre = 999; localStorage.setItem('compilatore-misure-v1', JSON.stringify(s));
+  });
+  await page.reload();
+  await page.waitForTimeout(PAUSA_SEZIONE2);
+  assert.equal((await gruppo()).sopra, 'Codici 981–1000 di 1000');
+  assert.equal(await page.locator('#nav-barre-sotto [data-gruppo="1"]').isDisabled(), true, "all'ultimo gruppo ▶ è spento");
+  // test ripetuto: cambiare gruppo e scheda 3 volte non fa crescere elementi né ascoltatori
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  const conta = async () => {
+    await cdp.send('HeapProfiler.collectGarbage');   // gli elementi tolti dalla pagina contano finché non si liberano
+    const m = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value]));
+    return { elementi: await page.evaluate(() => document.getElementsByTagName('*').length), ascoltatori: m.JSEventListeners };
+  };
+  const misure = [];
+  for (let i = 0; i < 3; i++) {
+    await page.click('#nav-barre [data-gruppo="-1"]');
+    await page.click('#tab-qr');
+    await page.click('#tab-barre');
+    await page.click('#nav-barre [data-gruppo="1"]');
+    misure.push(await conta());
+  }
+  assert.deepEqual(misure[1], misure[0], JSON.stringify(misure));
+  assert.deepEqual(misure[2], misure[0], JSON.stringify(misure));
+  // spento: tutti i codici (a pezzi da 20) e la dettatura di nuovo
+  await apriImpostazioni(page);
+  await page.selectOption('#leggero', 'no');
+  await tornaAiValori(page);
+  await vediCodici(page);
+  assert.equal(await page.locator('#pezzi-barre > .griglia-barre').count(), 50);
+  assert.equal(await page.locator('#nav-barre').isVisible(), false);
+  assert.equal(await page.locator('#voce').isVisible(), true);
+  assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-leggero')), false);
+  assert.deepEqual(page.erroriJs, []);
+  await page.context().close();
+});
+
+test('codici solo quando servono: pezzi vicini allo schermo, stampa, Impostazioni, sezione 2 lontana, QR tolto', async () => {
+  // docs/2026-12-08-codici-solo-quando-servono.md
+  const page = await paginaMemoria(8);
+  await usaDecimali(page, [2, 2]);
+  await page.click('#tab-barre');
+  const { coppie, attese } = generaCoppie(500, 9);
+  await incollaExcel(page, coppie);
+  await page.waitForTimeout(PAUSA_SEZIONE2);
+  const pezzi = () => page.$$eval('#pezzi-barre > .griglia-barre', (pp) => pp.map((p) => ({ codici: p.children.length, alto: p.offsetHeight })));
+  const codici = () => page.locator('.cella-barra').count();
+  const frame = () => page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(ok, 0)))));
+  const scorri = async (dove) => { await page.evaluate((d) => (d === 'fine' ? window.scrollTo(0, document.body.scrollHeight) : document.querySelector(d).scrollIntoView()), dove); await frame(); };
+  const primoCodice = async () => decodifica(await page.locator('.cella-barra svg').first().screenshot(), BarcodeFormat.CODE_128);
+
+  // in cima alla sezione 2: pieni solo i primi pezzi
+  await scorri('#uscita-barre');
+  let pp = await pezzi();
+  assert.equal(pp.length, 50);
+  assert.equal(pp[0].codici, 20);
+  assert.equal(pp[49].codici, 0);
+  assert.ok(await codici() <= 100, 'codici disegnati: ' + await codici());
+  assert.equal(await primoCodice(), attese[0]);
+  // in fondo: pieni gli ultimi, vuoti i primi; un pezzo vuoto è alto come uno pieno (la pagina non salta)
+  await scorri('#pezzi-barre > .griglia-barre:last-child');
+  pp = await pezzi();
+  assert.equal(pp[49].codici, 20);
+  assert.equal(pp[0].codici, 0);
+  const altezze = new Set(pp.map((p) => p.alto));
+  assert.equal(altezze.size, 1, 'pezzi pieni e vuoti alti uguali: ' + [...altezze]);
+  // test ripetuto: su e giù 3 volte, niente che cresce
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  const conta = async () => {
+    await cdp.send('HeapProfiler.collectGarbage');
+    const m = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value]));
+    return { elementi: await page.evaluate(() => document.getElementsByTagName('*').length), ascoltatori: m.JSEventListeners };
+  };
+  const misure = [];
+  for (let i = 0; i < 3; i++) {
+    await scorri('#uscita-barre');
+    await scorri('#pezzi-barre > .griglia-barre:last-child');
+    misure.push(await conta());
+  }
+  assert.deepEqual(misure[1], misure[0], JSON.stringify(misure));
+  assert.deepEqual(misure[2], misure[0], JSON.stringify(misure));
+  // stampa: tutti i codici; dopo, di nuovo solo i vicini
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
+  assert.equal(await codici(), 1000);
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await frame();
+  assert.ok(await codici() <= 100, 'dopo la stampa: ' + await codici());
+
+  // sezione 2 lontana: scrivendo in cima alla tabella i codici non si disegnano; scorrendo lì sono giusti
+  await scorri('#sez-dati');
+  await frame();
+  assert.equal(await codici(), 0, 'in cima alla tabella nessun codice');
+  await page.fill('#cella-0-0', '1.11');
+  await page.waitForTimeout(PAUSA_SEZIONE2);
+  assert.equal(await codici(), 0, 'scrivendo, ancora nessun codice');
+  await scorri('#uscita-barre');
+  assert.equal(await primoCodice(), '111');
+
+  // Impostazioni: i codici non si ridisegnano finché sono aperte
+  await apriImpostazioni(page);
+  await page.evaluate(() => { window.__primo = document.querySelector('.cella-barra svg'); });
+  await page.fill('#dec-gra', '3');
+  await page.dispatchEvent('#dec-gra', 'change');
+  await page.waitForTimeout(PAUSA_SEZIONE2);
+  assert.equal(await page.evaluate(() => window.__primo.isConnected && window.__primo.getAttribute('aria-label')), 'Codice 111', 'non ridisegnato');
+  await tornaAiValori(page);
+  await frame();
+  assert.equal(await primoCodice(), '1110', 'tornando ai valori, con i decimali nuovi');
+  // aperto direttamente sulle Impostazioni: nessun codice finché non si torna ai valori
+  await page.goto('about:blank');   // altrimenti cambierebbe solo il segno # nella stessa pagina
+  await page.goto(PAGINA + '#impostazioni');
+  await frame();
+  assert.equal(await codici(), 0);
+  await tornaAiValori(page);
+  await scorri('#uscita-barre');
+  assert.equal(await primoCodice(), '1110');
+
+  // QR: tolto dalla pagina quando si chiude la sua scheda
+  await page.click('#tab-qr');
+  assert.equal(await page.locator('#qr-codice svg').count(), 1);
+  await page.click('#tab-barre');
+  assert.equal(await page.locator('svg.qr').count(), 0);
+  assert.equal(await page.evaluate(() => document.getElementById('uscita-qr').childElementCount), 0);
   assert.deepEqual(page.erroriJs, []);
   await page.context().close();
 });
@@ -560,6 +788,7 @@ test('codici neri su bianco in entrambi i temi: decodifica esatta', async () => 
   await incollaExcel(page, coppie);
   for (const t of ['scuro', 'chiaro']) {
     if ((await tema(page)) !== t) await page.click('#btn-tema');
+    await vediCodici(page);
     const sfondoCornice = await page.locator('.cella-barra .cornice').first().evaluate((e) => getComputedStyle(e).backgroundColor);
     assert.equal(sfondoCornice, 'rgb(255, 255, 255)', 'cornice bianca nel tema ' + t);
     assert.deepEqual((await leggiBarre(page)).letti, attese, 'Code 128 nel tema ' + t);
