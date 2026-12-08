@@ -1324,6 +1324,7 @@ test('smartphone: QR dentro lo schermo e decodifica esatta', async () => {
   await apriImpostazioni(page);
   await page.selectOption('#coppie-blocco', '25');
   await tornaAiValori(page);
+  await page.locator('#qr-codice svg').waitFor();   // i codici si disegnano quando la sezione 2 è vicina allo schermo
   const box = await page.locator('#qr-codice').boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 390, 'QR dentro lo schermo');
   assert.equal(await decodifica(await page.locator('#qr-codice svg').screenshot(), BarcodeFormat.QR_CODE), attese.join('\r'));

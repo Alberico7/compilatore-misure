@@ -202,13 +202,12 @@
     $('impostazioni').hidden = !imp;
     $('btn-impostazioni').setAttribute('aria-pressed', String(imp));
     aggiornaBarraMobile();
-    if (!imp) {
-      // mentre era nascosta la pagina non ha misure: codici e nome si ridisegnano con la larghezza vera
-      daDisegnare.barre = daDisegnare.qr = true;
-      disegnaSchedaAperta();
-      largNome = 0; mostraNomeProgramma(stato.programma.trim());
-    }
+    // mentre era nascosta la pagina non ha misure: nome e codici si ridisegnano con la larghezza vera
+    if (!imp) { largNome = 0; mostraNomeProgramma(stato.programma.trim()); }
     scorriSubito(imp ? 0 : scorrimentoValori);
+    // i codici dopo essere tornati al punto di prima: solo lì si sa se la sezione 2 è vicina allo schermo
+    // (docs/2026-12-08-codici-solo-quando-servono.md)
+    if (!imp) { daDisegnare.barre = daDisegnare.qr = true; disegnaSchedaAperta(); }
   }
   function apriImpostazioni() { if (!inImpostazioni()) location.hash = 'impostazioni'; }
   function chiudiImpostazioni() {
