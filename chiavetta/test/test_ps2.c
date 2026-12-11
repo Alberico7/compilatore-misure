@@ -22,8 +22,12 @@ static size_t alla_macchina(uint8_t *out, size_t max) {
 }
 
 static bool uguali(const uint8_t *a, size_t na, const uint8_t *b, size_t nb) {
-    if (na != nb) { printf("    lunghezza %u invece di %u:", (unsigned)na, (unsigned)nb);
-        for (size_t i = 0; i < na; i++) printf(" %02X", a[i]); printf("\n"); return false; }
+    if (na != nb) {
+        printf("    lunghezza %u invece di %u:", (unsigned)na, (unsigned)nb);
+        for (size_t i = 0; i < na; i++) printf(" %02X", a[i]);
+        printf("\n");
+        return false;
+    }
     for (size_t i = 0; i < na; i++) if (a[i] != b[i]) {
         printf("    ottenuto:"); for (size_t k = 0; k < na; k++) printf(" %02X", a[k]);
         printf("\n    atteso:  "); for (size_t k = 0; k < nb; k++) printf(" %02X", b[k]); printf("\n");
