@@ -388,3 +388,30 @@ test('pagina più semplice: frecce, caselle, sicurezza, prova del lettore', asyn
     await page.context().close();
   }
 });
+
+/* docs/2026-12-11-pulsanti-detta-svuota.md: «Tieni premuto e parla» e «Svuota tutto» della stessa altezza e
+   allineati sul PC; sul telefono uno sotto l'altro, larghi uguali, con più spazio in mezzo. */
+test('«Tieni premuto e parla» e «Svuota tutto»: stessa misura, allineati', async () => {
+  const misura = (page) => page.evaluate(() => {
+    document.getElementById('voce').hidden = false;   // la dettatura c'è solo nei browser che la sanno fare
+    document.getElementById('btn-voce-testo').textContent = 'Tieni premuto e parla';
+    return ['#btn-voce', '#btn-svuota'].map((s) => {
+      const r = document.querySelector(s).getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height };
+    });
+  });
+  let page = await apri(1200, { telefono: false });
+  let [v, s] = await misura(page);
+  assert.ok(Math.abs(v.h - s.h) < 0.5 && v.h >= 52, 'PC: stessa altezza (' + v.h + ' e ' + s.h + ')');
+  assert.ok(Math.abs(v.top - s.top) < 0.5 && Math.abs(v.bottom - s.bottom) < 0.5, 'PC: allineati sopra e sotto');
+  assert.ok(s.left > v.right, 'PC: sulla stessa riga');
+  await page.context().close();
+
+  page = await apri(390);
+  [v, s] = await misura(page);
+  assert.ok(Math.abs(v.h - s.h) < 0.5 && v.h >= 52, 'telefono: stessa altezza (' + v.h + ' e ' + s.h + ')');
+  assert.ok(Math.abs(v.w - s.w) < 0.5 && Math.abs(v.left - s.left) < 0.5, 'telefono: stessa larghezza (' + v.w + ' e ' + s.w + ')');
+  assert.ok(s.top - v.bottom >= 16, 'telefono: uno sotto l\'altro, almeno 16 px in mezzo (' + (s.top - v.bottom) + ')');
+  assert.deepEqual(page.erroriJs, []);
+  await page.context().close();
+});

@@ -133,6 +133,7 @@ kbd { border: 1px solid var(--bordo); border-bottom-width: 2px; border-radius: 4
 .testata-pulsanti button { min-width: 44px; padding: 6px 10px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
 #btn-impostazioni[aria-pressed=true] { border-color: var(--accento); background: var(--accento-chiaro); color: var(--accento); }
 .azioni-valori { align-items: center; margin-bottom: 8px; }
+.azioni-valori #btn-svuota { min-height: 52px; }   /* alto come «Tieni premuto e parla» (docs/2026-12-11-pulsanti-detta-svuota.md) */
 .metodi a, .guida a, .gruppo-imp a { color: var(--accento); font-weight: 600; }
 
 /* pagina Impostazioni (docs/2026-12-06-pagina-impostazioni.md): prende il posto del contenuto, stesso file */
@@ -371,6 +372,10 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
   table.misure td.n { width: 30px; padding-left: 0; }
   table.misure th:first-child { width: 30px; }
   .pulsanti > button { flex: 1 1 auto; }
+  /* voce e Svuota tutto: uno sotto l'altro, larghi uguali, con più spazio in mezzo (meno tocchi sbagliati) */
+  .azioni-valori { row-gap: 16px; }
+  .azioni-valori > .voce { flex: 1 1 auto; }
+  .azioni-valori .voce-btn { width: 100%; }
   .navigazione .stato { order: -1; flex-basis: 100%; }
   .navigazione button { flex: 1; }
 }

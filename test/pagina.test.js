@@ -196,8 +196,10 @@ test('QR a blocchi (5/10/20/25 coppie, con e senza INVIO finale): contenuto esat
       await page.selectOption('#coppie-blocco', String(perBlocco));
       await page.setChecked('#invio-finale', invioFinale);
       await tornaAiValori(page);
-      while (await page.locator('#qr-prec').isEnabled()) await page.click('#qr-prec');
       const nBlocchi = Math.ceil(100 / perBlocco);
+      // i QR si ridisegnano un attimo dopo il ritorno ai valori (sito 1.28.0): si aspetta il numero di blocchi nuovo
+      await page.waitForFunction((n) => / di (\d+)$/.exec(document.getElementById('qr-stato')?.innerText || '')?.[1] === String(n), nBlocchi);
+      while (await page.locator('#qr-prec').isEnabled()) await page.click('#qr-prec');
       assert.equal(await page.locator('#qr-stato').innerText(), `Blocco 1 di ${nBlocchi}`);
       const tuttiLetti = [];
       for (let b = 0; b < nBlocchi; b++) {
