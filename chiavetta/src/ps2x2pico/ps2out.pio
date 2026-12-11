@@ -1,0 +1,65 @@
+;
+; Copyright (c) 2024 No0ne (https://github.com/No0ne)
+;           (c) 2023 Dustin Hoffman
+;
+; SPDX-License-Identifier: MIT
+;
+;
+; Copiato da ps2x2pico (https://github.com/No0ne/ps2x2pico), commit 3092b72b453c.
+; Le istruzioni sono invariate. Tolta la funzione di avvio (blocco c-sdk), che per la
+; chiavetta e' in src/ps2_pio.c (velocita' calcolata dal clock vero del Pico 2 W), e aggiunto
+; "public" a sendcheck (il firmware guarda quando il programma e' fermo li': byte consegnato),
+; a receivecheck e a receive (richiesta della macchina persa: docs/2026-12-06-passante-tempi-pc.md).
+
+.program ps2out
+.side_set 1 opt pindirs
+
+restart:
+  set    pindirs, 0             [1] // set clock to input mode
+  irq    clear 0 rel     side 0     // clear busy flag, set data to input mode
+
+public receivecheck:
+  jmp    pin, sendcheck             // if clock is high, see if we have data to send
+  irq    nowait 0 rel               // clock is being pulled low, set busy flag
+  wait   1 pin, 1                   // wait for clock to be pulled high
+
+  // we are not sending, look for a start bit (clock high, data low)
+  in     pins, 1                    // read in from data
+  mov    x, isr                     // move what we read to x
+  mov    isr, null                  // clear ISR
+  jmp    !x, receive                // if x is low, start the receive process
+  jmp    restart                    // not receiving
+
+public receive:
+  set    x, 8                   [7] // set loop counter
+  set    pindirs, 1             [7] // clock low
+
+receiveloop:
+  set    pindirs, 0             [7] // clock high
+  in     pins, 1                [6] // read a bit into ISR
+  set    pindirs, 1             [6] // clock low
+  jmp    x--, receiveloop       [6] // iterate
+  set    pindirs, 0             [7] // clock high
+  nop                    side 1 [6] // data low
+  set    pindirs, 1             [7] // clock low
+  jmp    restart                [5]
+
+public sendcheck:
+  jmp    !osre, send                // see if we have data to send
+  jmp    receivecheck               // no data to send, restart
+
+send:
+  irq    nowait 0 rel               // set busy flag
+  set    x, 10                      // number of bits to write out
+
+sendloop:
+  set    pindirs, 0             [5] // clock set to input (high)
+  jmp    pin, sendcontinue          // if clock is high, host is still receiving data
+  out    null, 32                   // clock was low, clear OSR
+  irq    wait 4 rel                 // host wants to send data, notify of failure to send data
+  jmp    restart                    // and wait for restart
+
+sendcontinue:
+  out    pindirs, 1             [5] // write out data
+  set    pindirs, 1             [5] // set clock low
+  jmp    x--, sendloop          [5]

@@ -28,11 +28,21 @@ static const uint8_t dati_annuncio[] = {
     // 0f600001-7d5c-4ab1-a5aa-df4e1c99d7c0, al contrario (little endian)
     0xc0, 0xd7, 0x99, 0x1c, 0x4e, 0xdf, 0xaa, 0xa5, 0xb1, 0x4a, 0x5c, 0x7d, 0x01, 0x00, 0x60, 0x0f,
 };
-// Risposta alla scansione: il nome "Chiavetta misure 3F2A", preparato all'avvio dall'ID del chip.
-// Lo stesso nome lo legge il telefono dal GATT (GAP_DEVICE_NAME, dinamico).
+// Risposta alla scansione: il nome "Chiavetta misure 3F2A" (o "Macchina 1 3F2A", scelto dall'utente),
+// preparato dall'ID del chip. Lo stesso nome lo legge il telefono dal GATT (GAP_DEVICE_NAME, dinamico).
 static char nome[DATI_NOME_MAX + 1];
 static uint16_t lung_nome;
 static uint8_t dati_risposta_scansione[2 + DATI_NOME_MAX];
+static bool annuncio_pronto;   // lo stack e' partito e la risposta alla scansione e' gia' stata data
+
+static void prepara_nome(const char *scelto) {
+    char id[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
+    pico_get_unique_board_id_string(id, sizeof(id));
+    lung_nome = (uint16_t)dati_nome(nome, sizeof(nome), id, scelto);
+    dati_risposta_scansione[0] = (uint8_t)(1 + lung_nome);
+    dati_risposta_scansione[1] = BLUETOOTH_DATA_TYPE_COMPLETE_LOCAL_NAME;
+    memcpy(dati_risposta_scansione + 2, nome, lung_nome);
+}
 
 static bool attivo;
 static ble_elabora_t elabora;
@@ -69,6 +79,7 @@ static void gestore_hci(uint8_t tipo, uint16_t canale, uint8_t *pacchetto, uint1
         gap_advertisements_set_data(sizeof(dati_annuncio), (uint8_t *)dati_annuncio);
         gap_scan_response_set_data((uint8_t)(2 + lung_nome), dati_risposta_scansione);
         gap_advertisements_enable(1);
+        annuncio_pronto = true;
         break;
     }
     case HCI_EVENT_META_GAP:
@@ -179,17 +190,18 @@ static int scrivi_att(hci_con_handle_t h, uint16_t att, uint16_t modo, uint16_t 
     }
 }
 
-void ble_avvia(uint32_t codice, ble_elabora_t f) {
+void ble_cambia_nome(const char *scelto) {
+    prepara_nome(scelto);
+    // BTstack la manda al controller anche ad annuncio acceso (o quando riparte dopo un collegamento)
+    if (annuncio_pronto) gap_scan_response_set_data((uint8_t)(2 + lung_nome), dati_risposta_scansione);
+}
+
+void ble_avvia(uint32_t codice, const char *nome_scelto, ble_elabora_t f) {
     if (!dati_codice_valido(codice)) return;
     elabora = f;
     lungo_ok = true;
 
-    char id[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
-    pico_get_unique_board_id_string(id, sizeof(id));
-    lung_nome = (uint16_t)dati_nome(nome, sizeof(nome), id);
-    dati_risposta_scansione[0] = (uint8_t)(1 + lung_nome);
-    dati_risposta_scansione[1] = BLUETOOTH_DATA_TYPE_COMPLETE_LOCAL_NAME;
-    memcpy(dati_risposta_scansione + 2, nome, lung_nome);
+    prepara_nome(nome_scelto);
 
     l2cap_init();
     sm_init();

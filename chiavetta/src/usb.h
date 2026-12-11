@@ -6,6 +6,8 @@
 
 // Da chiamare prima di tusb_init(): sceglie i descrittori.
 void usb_imposta_modo(bool caricamento);
+// Nome scelto ("" = di fabbrica) per il nome del prodotto; Windows lo legge al prossimo collegamento.
+void usb_imposta_nome(const char *nome_scelto);
 
 // Tastiera: true se si puo' mandare un rapporto adesso.
 bool usb_tastiera_pronta(void);

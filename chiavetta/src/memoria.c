@@ -21,7 +21,11 @@ typedef struct {
     uint32_t crc_testata;    // dei quattro campi sopra
 } testata_t;
 
-_Static_assert(sizeof(testata_t) + DATI_MAX_TESTO <= MEMORIA_LUNG, "spazio in flash insufficiente");
+// Il nome scelto sta in un blocco a parte, negli ultimi byte dei tre settori, con firma e CRC propri
+// (docs/2026-12-11-nome-scelto-chiavetta.md): testata e testo restano come prima, cosi' un firmware
+// senza nomi li legge ancora.
+#define NOME_OFFSET      (MEMORIA_LUNG - DATI_BLOCCO_NOME)
+_Static_assert(sizeof(testata_t) + DATI_MAX_TESTO <= NOME_OFFSET, "spazio in flash insufficiente");
 
 static uint8_t copia[MEMORIA_LUNG];   // immagine da scrivere
 
@@ -32,6 +36,7 @@ void memoria_leggi(memoria_t *m) {
     m->testo = NULL;
     m->lung = 0;
     m->crc = 0;
+    dati_blocco_nome_leggi(in_flash() + NOME_OFFSET, m->nome);   // indipendente dal resto
     testata_t t;
     memcpy(&t, in_flash(), sizeof(t));
     if (t.magia != MAGIA) return;
@@ -54,19 +59,33 @@ static void scrivi_flash(void *p) {
     if (l->dati) flash_range_program(l->offset, l->dati, l->lung);
 }
 
+static bool scrivi_copia(void) {
+    lavoro_t l = { MEMORIA_OFFSET, MEMORIA_LUNG, copia };
+    return flash_safe_execute(scrivi_flash, &l, 1000) == PICO_OK;
+}
+
 bool memoria_salva(const char *testo, uint32_t lung, uint32_t codice) {
     if (lung > DATI_MAX_TESTO) return false;
     memset(copia, 0xFF, sizeof(copia));
+    memcpy(copia + NOME_OFFSET, in_flash() + NOME_OFFSET, DATI_BLOCCO_NOME);   // il nome resta
     testata_t t = { .magia = MAGIA, .codice = codice, .lung = lung,
                     .crc = lung ? dati_crc32((const uint8_t *)testo, lung) : 0 };
     t.crc_testata = dati_crc32((const uint8_t *)&t, offsetof(testata_t, crc_testata));
     if (lung) memmove(copia + sizeof(t), testo, lung);   // il testo puo' stare nella flash
     memcpy(copia, &t, sizeof(t));
-    lavoro_t l = { MEMORIA_OFFSET, MEMORIA_LUNG, copia };
-    if (flash_safe_execute(scrivi_flash, &l, 1000) != PICO_OK) return false;
+    if (!scrivi_copia()) return false;
     memoria_t verifica;
     memoria_leggi(&verifica);
     return verifica.codice == codice && verifica.lung == lung;
+}
+
+bool memoria_salva_nome(const char *nome) {
+    memcpy(copia, in_flash(), sizeof(copia));   // testata e testo restano come sono
+    dati_blocco_nome_scrivi(copia + NOME_OFFSET, nome);
+    if (!scrivi_copia()) return false;
+    memoria_t verifica;
+    memoria_leggi(&verifica);
+    return strcmp(verifica.nome, nome ? nome : "") == 0;
 }
 
 bool memoria_cancella_abbinamenti(void) {

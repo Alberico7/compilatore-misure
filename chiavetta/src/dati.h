@@ -12,6 +12,7 @@
 #define DATI_MAX_VALORI  1000u   // valori (grado + dato = 2 valori)
 #define DATI_MAX_CIFRE   9u      // cifre per valore, segno escluso
 #define DATI_MAX_TASTI   (DATI_MAX_CIFRE + 2u) // segno + cifre + INVIO
+#define DATI_NOME_SCELTO_MAX 24u // nome scelto; + spazio + 4 cifre del codice = DATI_NOME_MAX (29)
 
 // Codici dei tasti USB HID (tabella "Keyboard/Keypad", pagina 0x07).
 #define TASTO_1          0x1Eu   // fila in alto: 1..9 = 0x1E..0x26
@@ -33,6 +34,7 @@ typedef enum {
     ERR_CODICE,        // codice Bluetooth non valido o non ammesso da qui
     ERR_PACCHETTO,     // pacchetto sconosciuto o malformato
     ERR_MEMORIA,       // salvataggio in flash non riuscito
+    ERR_NOME,          // nome scelto troppo lungo o con caratteri non ammessi
 } dati_errore_t;
 
 typedef struct {
@@ -66,12 +68,16 @@ uint16_t dati_fine_blocco(const dati_t *d, uint16_t pos);
 //   'S'                           stato
 //   'P' codice(u32 LE)            codice Bluetooth (solo con il cavo);
 //                                 0xFFFFFFFF = Bluetooth spento
-// Risposte di testo: "OK n crc", "STATO ...", "ERRORE nome riga".
+//   'N' [nome ASCII]              nome scelto (cavo o Bluetooth): senza byte lo legge,
+//                                 con solo spazi torna al nome di fabbrica
+// Risposte di testo: "OK n crc", "STATO ...", "NOME nome completo", "ERRORE nome riga".
 typedef enum {
     RIC_NIENTE = 0,     // pacchetto accettato, nessuna risposta
     RIC_COMPLETO,       // testo completo in buf[0..ricevuti), lunghezza e CRC giusti
     RIC_STATO,          // chiesto lo stato
     RIC_CODICE,         // nuovo codice in 'codice'
+    RIC_NOME,           // nuovo nome scelto in 'nome' ("" = nome di fabbrica)
+    RIC_LEGGI_NOME,     // chiesto il nome
     RIC_ERRORE,         // errore in 'errore'
 } ric_esito_t;
 
@@ -80,6 +86,7 @@ typedef struct {
     uint32_t atteso, crc, ricevuti;
     bool attivo;
     uint32_t codice;
+    char nome[DATI_NOME_SCELTO_MAX + 1];
     dati_errore_t errore;
 } ricevitore_t;
 
@@ -107,13 +114,26 @@ bool telaio_aggiungi(telaio_t *t, const uint8_t *p, size_t n,
 #define DATI_NOME_BASE "Chiavetta misure"
 #define DATI_NOME_MAX  29u   // ci sta nella risposta alla scansione Bluetooth (31 byte - 2)
 // id: l'ID del chip in esadecimale (pico_get_unique_board_id_string). Senza almeno 4 cifre
-// esadecimali il nome resta DATI_NOME_BASE. Restituisce la lunghezza (senza '\0').
-size_t dati_nome(char *out, size_t max, const char *id);
+// esadecimali il codice non c'e'. scelto: il nome scelto dall'utente (NULL o "" = DATI_NOME_BASE),
+// docs/2026-12-11-nome-scelto-chiavetta.md. Restituisce la lunghezza (senza '\0').
+size_t dati_nome(char *out, size_t max, const char *id, const char *scelto);
+// Controlla e pulisce un nome scelto: toglie gli spazi all'inizio e alla fine e riduce a uno
+// quelli in mezzo. Ammessi: lettere senza accenti, cifre, spazio e - _ . ( ) /, al massimo
+// DATI_NOME_SCELTO_MAX caratteri dopo la pulizia. out: almeno DATI_NOME_SCELTO_MAX + 1 byte.
+// "" (anche da soli spazi) e' valido: vuol dire nome di fabbrica.
+bool dati_nome_pulisci(const uint8_t *p, size_t n, char *out);
+
+// Blocco del nome scelto nella flash: DATI_BLOCCO_NOME byte con firma e CRC propri (memoria.c).
+#define DATI_BLOCCO_NOME 64u
+void dati_blocco_nome_scrivi(uint8_t *blocco, const char *nome);
+// Legge il nome dal blocco; se il blocco non e' valido (vuoto, rovinato) da' "" e false.
+bool dati_blocco_nome_leggi(const uint8_t *blocco, char *nome);
 
 // Risposte (terminate da '\0'; con il cavo il chiamante aggiunge '\n')
 size_t risposta_ok(char *out, size_t max, uint16_t n, uint32_t crc);
 size_t risposta_errore(char *out, size_t max, dati_errore_t e, uint32_t riga);
 size_t risposta_stato(char *out, size_t max, uint16_t n, uint16_t pos, uint32_t crc,
                       bool bluetooth, const char *stato, const char *versione);
+size_t risposta_nome(char *out, size_t max, const char *nome_completo);
 
 #endif

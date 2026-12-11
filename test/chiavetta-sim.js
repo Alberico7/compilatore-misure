@@ -8,7 +8,7 @@ const path = require('path');
 const readline = require('readline');
 
 const CHIAVETTA = path.join(__dirname, '..', 'chiavetta');
-const SORGENTI = ['src/dati.c', 'src/motore.c', 'src/protocollo.c'].map((f) => path.join(CHIAVETTA, f));
+const SORGENTI = ['src/dati.c', 'src/motore.c', 'src/protocollo.c', 'src/ps2.c', 'src/diagnosi.c'].map((f) => path.join(CHIAVETTA, f));
 
 /* Versione del firmware: l'unico posto in cui si scrive e' project(... VERSION x.y.z ...) in CMakeLists.txt */
 function versioneFirmware() {

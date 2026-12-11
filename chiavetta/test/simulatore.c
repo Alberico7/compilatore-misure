@@ -39,6 +39,16 @@ static bool salva_testo(const uint8_t *t, uint32_t n, void *ctx) {
     return true;
 }
 static bool salva_codice(uint32_t c, void *ctx) { (void)c; (void)ctx; return true; }
+// nome scelto: come nel firmware, salvato a parte (un blocco con firma e CRC) e riletto da li'
+static uint8_t flash_nome[DATI_BLOCCO_NOME];
+static bool flash_guasta;   // "FLASH guasta": il salvataggio non riesce
+static bool salva_nome(const char *nome, void *ctx) {
+    (void)ctx;
+    if (flash_guasta) return false;
+    dati_blocco_nome_scrivi(flash_nome, nome);
+    char letto[DATI_NOME_SCELTO_MAX + 1];
+    return dati_blocco_nome_leggi(flash_nome, letto) && strcmp(letto, nome) == 0;
+}
 
 static size_t da_esa(const char *s, uint8_t *out, size_t max) {
     size_t n = 0;
@@ -136,6 +146,8 @@ int main(void) {
     sistema.codice = CODICE_NESSUNO;
     sistema.salva_testo = salva_testo;
     sistema.salva_codice = salva_codice;
+    sistema.salva_nome = salva_nome;
+    sistema.id = "E6614103E7523F2A";   // codice 3F2A, come negli esempi
 
     static char riga[2 * (DATI_MAX_TESTO + 64)];
     static uint8_t byte[DATI_MAX_TESTO + 64];
@@ -151,6 +163,9 @@ int main(void) {
             char out[128];
             size_t k = protocollo_elabora(&sistema, &ric_bt, false, byte, n, out, sizeof(out), ora);
             printf(k ? "R %s\n" : "R\n", out);
+        } else if (strncmp(riga, "FLASH ", 6) == 0) {
+            flash_guasta = strcmp(riga + 6, "guasta") == 0;
+            printf("OK\n");
         } else if (strncmp(riga, "MODO ", 5) == 0) {
             sistema.caricamento = strcmp(riga + 5, "caricamento") == 0;
             printf("OK\n");

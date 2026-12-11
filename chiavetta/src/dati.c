@@ -17,6 +17,7 @@ static const char *const NOMI_ERRORI[] = {
     [ERR_CODICE] = "CODICE",
     [ERR_PACCHETTO] = "PACCHETTO",
     [ERR_MEMORIA] = "MEMORIA",
+    [ERR_NOME] = "NOME",
 };
 
 const char *dati_nome_errore(dati_errore_t e) {
@@ -195,6 +196,13 @@ ric_esito_t ric_pacchetto(ricevitore_t *r, const uint8_t *p, size_t n) {
         r->codice = leggi32(p + 1);
         if (r->codice != CODICE_NESSUNO && !dati_codice_valido(r->codice)) return errore(r, ERR_CODICE);
         return RIC_CODICE;
+    case 'N':   // non tocca un invio in corso, come 'S'
+        if (n == 1) return RIC_LEGGI_NOME;
+        if (!dati_nome_pulisci(p + 1, n - 1, r->nome)) {
+            r->errore = ERR_NOME;
+            return RIC_ERRORE;
+        }
+        return RIC_NOME;
     default:
         return errore(r, ERR_PACCHETTO);
     }
@@ -243,7 +251,69 @@ size_t risposta_stato(char *out, size_t max, uint16_t n, uint16_t pos, uint32_t 
                             (unsigned long)crc, bluetooth ? "BT" : "NOBT", stato, versione), max);
 }
 
-size_t dati_nome(char *out, size_t max, const char *id) {
+size_t risposta_nome(char *out, size_t max, const char *nome_completo) {
+    return finisci(snprintf(out, max, "NOME %s", nome_completo), max);
+}
+
+static bool carattere_nome(uint8_t c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+           c == ' ' || c == '-' || c == '_' || c == '.' || c == '(' || c == ')' || c == '/';
+}
+
+bool dati_nome_pulisci(const uint8_t *p, size_t n, char *out) {
+    size_t k = 0;
+    bool spazio_prima = false;
+    out[0] = '\0';
+    for (size_t i = 0; i < n; i++) {
+        uint8_t c = p[i];
+        if (!carattere_nome(c)) { out[0] = '\0'; return false; }
+        if (c == ' ') { spazio_prima = k > 0; continue; }   // gli spazi all'inizio si perdono
+        if (spazio_prima) {
+            if (k >= DATI_NOME_SCELTO_MAX) { out[0] = '\0'; return false; }
+            out[k++] = ' ';
+            spazio_prima = false;
+        }
+        if (k >= DATI_NOME_SCELTO_MAX) { out[0] = '\0'; return false; }
+        out[k++] = (char)c;
+    }
+    out[k] = '\0';   // uno spazio rimasto in fondo non si scrive
+    return true;
+}
+
+// Blocco del nome: firma, lunghezza, nome (riempito di zeri), CRC dei byte prima.
+#define FIRMA_NOME 0x314D4F4Eu   // "NOM1"
+#define NOME_OFF   8u
+#define NOME_POSTO (DATI_BLOCCO_NOME - NOME_OFF - 4u)
+_Static_assert(NOME_POSTO >= DATI_NOME_SCELTO_MAX, "blocco del nome troppo piccolo");
+
+static void metti32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
+
+void dati_blocco_nome_scrivi(uint8_t *blocco, const char *nome) {
+    size_t n = nome ? strlen(nome) : 0;
+    if (n > DATI_NOME_SCELTO_MAX) n = DATI_NOME_SCELTO_MAX;
+    memset(blocco, 0, DATI_BLOCCO_NOME);
+    metti32(blocco, FIRMA_NOME);
+    metti32(blocco + 4, (uint32_t)n);
+    if (n) memcpy(blocco + NOME_OFF, nome, n);
+    metti32(blocco + DATI_BLOCCO_NOME - 4u, dati_crc32(blocco, DATI_BLOCCO_NOME - 4u));
+}
+
+bool dati_blocco_nome_leggi(const uint8_t *blocco, char *nome) {
+    nome[0] = '\0';
+    if (leggi32(blocco) != FIRMA_NOME) return false;
+    if (leggi32(blocco + DATI_BLOCCO_NOME - 4u) != dati_crc32(blocco, DATI_BLOCCO_NOME - 4u)) return false;
+    uint32_t n = leggi32(blocco + 4);
+    if (n > DATI_NOME_SCELTO_MAX) return false;
+    char tmp[DATI_NOME_SCELTO_MAX + 1];
+    // si ricontrolla come un nome arrivato da fuori: in flash c'e' solo cio' che e' passato di qui
+    if (!dati_nome_pulisci(blocco + NOME_OFF, n, tmp) || strlen(tmp) != n) return false;
+    memcpy(nome, tmp, n + 1);
+    return true;
+}
+
+size_t dati_nome(char *out, size_t max, const char *id, const char *scelto) {
     char cod[5] = { 0 };
     size_t n = id ? strlen(id) : 0;
     bool ok = n >= 4;
@@ -254,6 +324,7 @@ size_t dati_nome(char *out, size_t max, const char *id) {
         cod[i] = c;
     }
     if (max == 0) return 0;
-    return finisci(ok ? snprintf(out, max, "%s %s", DATI_NOME_BASE, cod)
-                      : snprintf(out, max, "%s", DATI_NOME_BASE), max);
+    const char *base = scelto && scelto[0] ? scelto : DATI_NOME_BASE;
+    return finisci(ok ? snprintf(out, max, "%s %s", base, cod)
+                      : snprintf(out, max, "%s", base), max);
 }

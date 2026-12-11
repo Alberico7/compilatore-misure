@@ -28,7 +28,7 @@ test.after(async () => {
 });
 
 /* Nel browser: navigator.usb e navigator.bluetooth finti che passano i byte a window.__sim
-   (il Pico simulato, in Node). opzioni: { senzaApi, senzaBt, senzaUsb, annullaScelta, rovina, versione, nomeVecchio }
+   (il Pico simulato, in Node). opzioni: { senzaApi, senzaBt, senzaUsb, annullaScelta, bloccato, rovina, versione, nomeVecchio }
    versione: cambia la versione nelle risposte di stato ('nessuna' = firmware vecchio, senza versione).
    nomeVecchio: la chiavetta si chiama solo "Chiavetta misure", senza codice (firmware prima della 1.4.0). */
 function dispositiviFinti(opzioni) {
@@ -52,6 +52,9 @@ function dispositiviFinti(opzioni) {
     return p.join(' ');
   }
   const nome = opzioni.nomeVecchio ? 'Chiavetta misure' : 'Chiavetta misure 3F2A';
+  // un firmware vecchio (versione cambiata) non conosce il pacchetto 'N' del nome scelto
+  const senzaNomi = !!opzioni.versione || !!opzioni.nomeVecchio;
+  const RIFIUTO_NOME = 'ERRORE PACCHETTO 0';
   let contatoreD = 0;
   function forse_rovina(u8) {
     if (opzioni.rovina && u8[0] === 0x44 && ++contatoreD === 1) { u8 = u8.slice(); u8[u8.length - 1] ^= 1; }
@@ -73,7 +76,7 @@ function dispositiviFinti(opzioni) {
           let u8 = byteDi(dati);
           // il telaio: [lung][lung][pacchetto]
           if (u8[2] === 0x44) u8 = Uint8Array.from([u8[0], u8[1]].concat(Array.from(forse_rovina(u8.subarray(2)))));
-          const righe = await window.__sim('CAVO ' + hex(u8));
+          const righe = senzaNomi && u8[2] === 0x4E ? ['R ' + RIFIUTO_NOME] : await window.__sim('CAVO ' + hex(u8));
           righe.forEach((r) => { coda += trasforma(r.slice(2)) + '\n'; });
           if (inAttesa && coda) { const f = inAttesa; inAttesa = null; f(); }
           return { status: 'ok', bytesWritten: u8.length };
@@ -91,6 +94,11 @@ function dispositiviFinti(opzioni) {
     requestDevice: async ({ filters }) => {
       window.__finto.filtri.push(filters);
       if (opzioni.annullaScelta) return annulla();
+      if (opzioni.bloccato) {   // il browser ha bloccato il Bluetooth per il sito: la finestra non si apre
+        const e = new Error('Bluetooth permission has been blocked.');
+        e.name = 'NotFoundError';
+        return Promise.reject(e);
+      }
       window.__finto.scelte.push('bluetooth');
       const ascoltatori = [];
       const risposta = {
@@ -99,7 +107,8 @@ function dispositiviFinti(opzioni) {
       };
       const comando = {
         writeValueWithResponse: async (dati) => {
-          const righe = await window.__sim('BT ' + hex(forse_rovina(byteDi(dati))));
+          const u8 = byteDi(dati);
+          const righe = senzaNomi && u8[0] === 0x4E ? ['R ' + RIFIUTO_NOME] : await window.__sim('BT ' + hex(forse_rovina(u8)));
           const testo = trasforma(righe[0].slice(2));
           if (testo) {
             const valore = new DataView(new TextEncoder().encode(testo).buffer);
@@ -239,6 +248,69 @@ test('codice Bluetooth: generato, impostato solo con il cavo dopo conferma, poi 
   } finally { sim.chiudi(); }
 });
 
+/* docs/2026-12-11-nome-scelto-chiavetta.md */
+test('nome della chiavetta: impostato con il Bluetooth e con il cavo, letto da Controlla, firmware senza nomi', { skip: salta }, async () => {
+  const sim = avviaSimulatore(eseguibile);
+  try {
+    let page = await nuovaPagina(sim);
+    await scrivi(page, COPPIE);
+    await page.check('input[name=ch-mezzo][value=bluetooth]');
+    const prima = await page.locator('#esito-chiavetta').innerHTML();
+    await apriImpostazioni(page);
+    // nel campo solo i caratteri ammessi, al massimo 24
+    await page.fill('#ch-nome', 'Città: 1');
+    await page.locator('#ch-nome').dispatchEvent('input');
+    assert.equal(await page.inputValue('#ch-nome'), 'Citt 1');
+    assert.equal(await page.getAttribute('#ch-nome', 'maxlength'), '24');
+    // vuoto: chiede un nome
+    await page.fill('#ch-nome', '   ');
+    await page.click('#btn-ch-nome');
+    assert.match(await esitoNomeDi(page, 'errore'), /Scrivi un nome/);
+    // con il Bluetooth (il collegamento scelto)
+    await page.fill('#ch-nome', '  Macchina   1 ');
+    await page.click('#btn-ch-nome');
+    assert.match(await esitoNomeDi(page, 'ok'), /Nome della chiavetta: Macchina 1 3F2A\./);
+    assert.equal(await page.inputValue('#ch-nome'), 'Macchina 1', 'il campo mostra il nome pulito');
+    assert.equal(await page.locator('#esito-chiavetta').innerHTML(), prima, "la scheda Chiavetta resta com'era");
+    // Controlla lo mostra in cima
+    await tornaAiValori(page);
+    await page.click('#btn-ch-controlla');
+    assert.match(await esito(page, 'avviso'), /^Chiavetta Macchina 1 \(3F2A\)\n/);
+    // con il cavo, e poi di nuovo il nome di fabbrica
+    await page.check('input[name=ch-mezzo][value=cavo]');
+    await apriImpostazioni(page);
+    await page.fill('#ch-nome', 'Macchina 2');
+    await page.click('#btn-ch-nome');
+    await page.locator('#esito-nome .messaggio.ok').filter({ hasText: 'Macchina 2 3F2A' }).waitFor();
+    await page.click('#btn-ch-nome-fabbrica');
+    await page.locator('#esito-nome .messaggio.ok').filter({ hasText: 'Chiavetta misure 3F2A' }).waitFor();
+    await tornaAiValori(page);
+    await page.click('#btn-ch-controlla');
+    assert.match(await esito(page, 'avviso'), /^Chiavetta 3F2A\n/);
+    // il nome non finisce nel salvataggio del browser
+    assert.doesNotMatch(await page.evaluate(() => localStorage.getItem('compilatore-misure-v1')), /Macchina/);
+    assert.deepEqual(page.erroriJs, []);
+    await page.context().close();
+
+    // firmware senza nomi: avviso di aggiornare, nessun errore
+    page = await nuovaPagina(sim, { versione: '1.4.0' });
+    await scrivi(page, COPPIE);
+    await page.check('input[name=ch-mezzo][value=bluetooth]');
+    await apriImpostazioni(page);
+    await page.fill('#ch-nome', 'Macchina 1');
+    await page.click('#btn-ch-nome');
+    assert.match(await esitoNomeDi(page, 'avviso'), /firmware senza nomi: aggiornala \(vedi Impostazioni, «Chiavetta» → «Firmware»\)/);
+    assert.deepEqual(page.erroriJs, []);
+    await page.context().close();
+  } finally { sim.chiudi(); }
+});
+
+async function esitoNomeDi(page, classe) {
+  const m = page.locator('#esito-nome .messaggio.' + classe).filter({ hasNotText: '…' });
+  await m.waitFor();
+  return m.innerText();
+}
+
 test('errori: dati non validi, scelta annullata, dati rovinati, browser senza Bluetooth e WebUSB', { skip: salta }, async () => {
   const sim = avviaSimulatore(eseguibile);
   try {
@@ -263,7 +335,18 @@ test('errori: dati non validi, scelta annullata, dati rovinati, browser senza Bl
     await page.click('#btn-ch-invia');
     await page.locator('#esito-chiavetta .messaggio.errore').waitFor();
     assert.match(await page.locator('#esito-chiavetta').innerText(), /Nessuna chiavetta scelta/);
+    assert.doesNotMatch(await page.locator('#esito-chiavetta').innerText(), /Il browser dice/, 'finestra chiusa: niente testo del browser');
     assert.ok(await page.locator('#btn-ch-invia').isEnabled());
+    await page.context().close();
+
+    // Bluetooth bloccato dal browser (docs/2026-12-12-messaggio-bluetooth.md): il motivo vero, non "Nessuna chiavetta scelta"
+    page = await nuovaPagina(sim, { bloccato: true });
+    await scrivi(page, COPPIE);
+    await page.check('input[name=ch-mezzo][value=bluetooth]');
+    await page.click('#btn-ch-invia');
+    await page.locator('#esito-chiavetta .messaggio.errore').waitFor();
+    assert.match(await page.locator('#esito-chiavetta').innerText(), /Il browser ha bloccato il Bluetooth per questo sito/);
+    assert.doesNotMatch(await page.locator('#esito-chiavetta').innerText(), /Nessuna chiavetta scelta/);
     await page.context().close();
 
     // un byte cambiato per strada: la chiavetta rifiuta, il sito lo dice

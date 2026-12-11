@@ -59,6 +59,7 @@ var AppChiavetta = (function () {
       document.querySelectorAll('input[name=ch-mezzo]').forEach(function (r) { r.checked = r.value === m; r.disabled = occupata; });
       $('btn-ch-invia').hidden = $('btn-ch-controlla').hidden = !m;
       $('btn-ch-codice').disabled = $('btn-ch-spegni').disabled = d.indexOf('cavo') < 0 || occupata;
+      $('btn-ch-nome').disabled = $('btn-ch-nome-fabbrica').disabled = !m || occupata;
 
       var nota = [];
       if (d.indexOf('bluetooth') < 0) nota.push('Questo browser non può usare il Bluetooth dei siti: serve Chrome su Android, oppure Chrome o Edge sul PC.');
@@ -159,6 +160,20 @@ var AppChiavetta = (function () {
       return { classe: classe, html: righe.join('<br>') };
     }
 
+    /* Prima riga di Controlla: "Chiavetta <b>Macchina 1</b> (3F2A)" con un nome scelto, "Chiavetta <b>3F2A</b>"
+       senza, niente con un firmware vecchio. n: risposta al pacchetto 'N' (null se non supportato). */
+    function intestazione(c, n) {
+      if (n && n.tipo === 'nome') {
+        var cod = n.codice || (c && c.codice);
+        var scelto = cod ? n.nome.slice(0, -(cod.length + 1)) : n.nome;
+        if (scelto && scelto !== Chiavetta.NOME_BASE) {
+          return 'Chiavetta <b>' + esc(scelto) + '</b>' + (cod ? ' (' + esc(cod) + ')' : '') + '<br>';
+        }
+        return cod ? 'Chiavetta <b>' + esc(cod) + '</b><br>' : '';
+      }
+      return c && c.codice ? 'Chiavetta' + codice(c) + '<br>' : '';
+    }
+
     function controlla() {
       var tipo = mezzo();
       if (!tipo) return;
@@ -166,9 +181,36 @@ var AppChiavetta = (function () {
         return c.invia([Chiavetta.pacchettoStato()]).then(function (r) {
           if (r.tipo !== 'stato') { rispostaInattesa(r); return; }
           var s = descriviStato(r, dati());
-          esito(s.classe, (c.codice ? 'Chiavetta' + codice(c) + '<br>' : '') + s.html);
+          // il nome scelto: un firmware senza nomi risponde ERRORE PACCHETTO, e resta la riga di prima
+          return c.invia([Chiavetta.pacchettoLeggiNome()]).then(function (n) {
+            esito(s.classe, intestazione(c, n) + s.html);
+          });
         });
       });
+    }
+
+    /* docs/2026-12-11-nome-scelto-chiavetta.md: il nome si imposta con il collegamento scelto e resta nella chiavetta. */
+    function impostaNome(fabbrica) {
+      var tipo = mezzo();
+      if (!tipo || occupata) return;
+      var nome = fabbrica ? '' : Chiavetta.pulisciNome($('ch-nome').value);
+      if (nome == null || (!fabbrica && !nome)) {
+        dove = 'esito-nome';
+        esito('errore', nome == null ? esc('Nome non valido: al massimo ' + Chiavetta.NOME_SCELTO_MAX +
+          ' caratteri, solo lettere senza accenti, cifre, spazio e - _ . ( ) /.') : 'Scrivi un nome, oppure premi «Nome di fabbrica».');
+        return;
+      }
+      if (!fabbrica) $('ch-nome').value = nome;
+      conChiavetta(tipo, 'Invio del nome', function (c) {
+        return c.invia([Chiavetta.pacchettoNome(nome)]).then(function (r) {
+          if (r.tipo === 'nome') {
+            esito('ok', 'Nome della chiavetta: <b>' + esc(r.nome) + '</b>.<br>Sul telefono il nome nuovo può comparire solo dopo un nuovo abbinamento' +
+              ' (pulsante tenuto 5 secondi); in Windows dopo aver ricollegato la chiavetta.');
+          } else if (r.tipo === 'errore' && r.codice === 'PACCHETTO') {
+            esito('avviso', 'Questa chiavetta ha un firmware senza nomi: aggiornala (vedi ' + FIRMWARE + ').');
+          } else rispostaInattesa(r);
+        });
+      }, 'esito-nome');
     }
 
     function impostaCodice(spegni) {
@@ -219,6 +261,12 @@ var AppChiavetta = (function () {
       $('btn-ch-codice').addEventListener('click', function () { impostaCodice(false); });
       $('btn-ch-spegni').addEventListener('click', function () { impostaCodice(true); });
       $('ch-codice').addEventListener('input', function () { this.value = this.value.replace(/\D/g, '').slice(0, 6); });
+      $('btn-ch-nome').addEventListener('click', function () { impostaNome(false); });
+      $('btn-ch-nome-fabbrica').addEventListener('click', function () { impostaNome(true); });
+      $('ch-nome').addEventListener('input', function () {
+        var pulito = Chiavetta.soloCaratteriNome(this.value);
+        if (pulito !== this.value) this.value = pulito;
+      });
     }
 
     function applicaImpostazioni() {

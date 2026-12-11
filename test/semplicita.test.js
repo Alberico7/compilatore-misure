@@ -75,7 +75,7 @@ test('prima volta: 5 righe e niente impostazioni in mezzo; pagina Impostazioni c
   assert.equal(await page.locator('#barra-mobile').isVisible(), false);
   const titoli = await page.$$eval('#impostazioni .gruppo-imp', (ss) => ss.filter((s) => s.offsetParent !== null).map((s) => s.querySelector('h2').textContent));
   assert.deepEqual(titoli, ['Valori', 'Codici a barre e QR', 'Chiavetta', 'Dispositivo'], 'dettatura solo dal sito, prova del lettore solo sul PC');
-  assert.deepEqual(await page.$$eval('#imp-chiavetta h3', (hh) => hh.map((h) => h.textContent)), ['Scrittura in macchina', 'Codice Bluetooth', 'Firmware']);
+  assert.deepEqual(await page.$$eval('#imp-chiavetta h3', (hh) => hh.map((h) => h.textContent)), ['Scrittura in macchina', 'Codice Bluetooth', 'Nome della chiavetta', 'Firmware']);
   assert.deepEqual(await page.$$eval('#imp-codici h3', (hh) => hh.map((h) => h.textContent)), ['Affilatura in testa', 'QR']);
   await page.tap('#modo-macchina');
   await page.fill('#dec-dat', '3');

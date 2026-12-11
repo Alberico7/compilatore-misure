@@ -14,10 +14,14 @@ typedef struct {
     bool caricamento;       // modo caricamento: il motore non scrive
     uint32_t crc;           // CRC del testo in uso (0 = nessuno)
     uint32_t codice;        // codice Bluetooth in uso
+    const char *id;         // ID del chip (per il codice di 4 cifre nel nome)
+    char nome[DATI_NOME_SCELTO_MAX + 1];   // nome scelto in uso ("" = nome di fabbrica)
     // Salva il testo tenendo il codice; true se riuscito.
     bool (*salva_testo)(const uint8_t *testo, uint32_t lung, void *ctx);
     // Salva il codice tenendo il testo e cancella gli abbinamenti; true se riuscito.
     bool (*salva_codice)(uint32_t codice, void *ctx);
+    // Salva il nome scelto tenendo testo e codice, e lo fa usare a Bluetooth e USB; true se riuscito.
+    bool (*salva_nome)(const char *nome, void *ctx);
     void *ctx;
 } sistema_t;
 

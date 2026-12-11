@@ -2,6 +2,7 @@
 //   cc -std=c11 -Wall -Wextra -Werror -Isrc test/test_dati.c src/dati.c src/motore.c -o test_dati && ./test_dati
 #include "../src/dati.h"
 #include "../src/motore.h"
+#include "../src/protocollo.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -338,23 +339,23 @@ static void test_nome(void) {
     printf("nome\n");
     char s[DATI_NOME_MAX + 1];
     // ultime 4 cifre dell'ID del chip, in maiuscolo
-    VERO(dati_nome(s, sizeof(s), "E6614103E7523F2A") == 21);
+    VERO(dati_nome(s, sizeof(s), "E6614103E7523F2A", NULL) == 21);
     UGUALI_S(s, "Chiavetta misure 3F2A");
-    dati_nome(s, sizeof(s), "e6614103e752ab0c");
+    dati_nome(s, sizeof(s), "e6614103e752ab0c", NULL);
     UGUALI_S(s, "Chiavetta misure AB0C");
     VERO(strlen("Chiavetta misure ABCD") <= DATI_NOME_MAX);
     // senza un ID valido: il nome di prima
-    dati_nome(s, sizeof(s), "");
+    dati_nome(s, sizeof(s), "", NULL);
     UGUALI_S(s, "Chiavetta misure");
-    dati_nome(s, sizeof(s), "3F2");
+    dati_nome(s, sizeof(s), "3F2", NULL);
     UGUALI_S(s, "Chiavetta misure");
-    dati_nome(s, sizeof(s), "E6614103E7523F2G");
+    dati_nome(s, sizeof(s), "E6614103E7523F2G", NULL);
     UGUALI_S(s, "Chiavetta misure");
-    dati_nome(s, sizeof(s), NULL);
+    dati_nome(s, sizeof(s), NULL, NULL);
     UGUALI_S(s, "Chiavetta misure");
     // spazio corto: tronca senza uscire
     char corto[8];
-    VERO(dati_nome(corto, sizeof(corto), "E6614103E7523F2A") == 7);
+    VERO(dati_nome(corto, sizeof(corto), "E6614103E7523F2A", NULL) == 7);
     UGUALI_S(corto, "Chiavet");
 }
 
@@ -619,6 +620,146 @@ static void test_tre_tasti(void) {
     VERO(M.stato == ST_PRONTO && M.pos == 0);
 }
 
+// docs/2026-12-11-nome-scelto-chiavetta.md
+static bool pulisci(const char *s, char *out) { return dati_nome_pulisci((const uint8_t *)s, strlen(s), out); }
+
+static void test_nome_scelto(void) {
+    printf("nome scelto\n");
+    char n[DATI_NOME_SCELTO_MAX + 1], s[DATI_NOME_MAX + 1];
+    // pulizia: spazi all'inizio, in fondo e doppi
+    VERO(pulisci("Macchina 1", n)); UGUALI_S(n, "Macchina 1");
+    VERO(pulisci("  Macchina   1  ", n)); UGUALI_S(n, "Macchina 1");
+    VERO(pulisci("Reparto-2 (sx) a/b_c.d", n)); UGUALI_S(n, "Reparto-2 (sx) a/b_c.d");
+    // vuoto o solo spazi: nome di fabbrica
+    VERO(pulisci("", n)); UGUALI_S(n, "");
+    VERO(pulisci("    ", n)); UGUALI_S(n, "");
+    // lunghezza: 24 si', 25 no (anche se ci si arriva con uno spazio in mezzo)
+    VERO(pulisci("ABCDEFGHIJKLMNOPQRSTUVWX", n)); VERO(strlen(n) == 24);
+    VERO(!pulisci("ABCDEFGHIJKLMNOPQRSTUVWXY", n)); UGUALI_S(n, "");
+    VERO(!pulisci("ABCDEFGHIJKLMNOPQRSTUVWX Y", n));
+    VERO(pulisci("ABCDEFGHIJKLMNOPQRSTUVWX   ", n)); VERO(strlen(n) == 24);   // spazi in fondo: tolti
+    VERO(pulisci("   ABCDEFGHIJKLMNOPQRSTUVWX", n)); VERO(strlen(n) == 24);
+    // caratteri non ammessi
+    VERO(!pulisci("Macchina\t1", n));
+    VERO(!pulisci("Macchina:1", n));
+    VERO(!pulisci("Citt\xc3\xa0", n));     // accento (UTF-8)
+    const uint8_t con_zero[] = { 'A', 0, 'B' };
+    VERO(!dati_nome_pulisci(con_zero, 3, n));
+    // nome completo: nome scelto + codice, al massimo 29 caratteri
+    VERO(dati_nome(s, sizeof(s), "E6614103E7523F2A", "Macchina 1") == 15);
+    UGUALI_S(s, "Macchina 1 3F2A");
+    VERO(dati_nome(s, sizeof(s), "E6614103E7523F2A", "ABCDEFGHIJKLMNOPQRSTUVWX") == DATI_NOME_MAX);
+    dati_nome(s, sizeof(s), "E6614103E7523F2A", "");
+    UGUALI_S(s, "Chiavetta misure 3F2A");
+    dati_nome(s, sizeof(s), "E6614103E7523F2A", NULL);
+    UGUALI_S(s, "Chiavetta misure 3F2A");
+    dati_nome(s, sizeof(s), "", "Macchina 1");   // senza ID: solo il nome
+    UGUALI_S(s, "Macchina 1");
+
+    // pacchetto 'N': senza byte legge, con un nome lo imposta, con errori risponde NOME
+    uint8_t p[40];
+    p[0] = 'N';
+    VERO(ric_pacchetto(&R, p, 1) == RIC_LEGGI_NOME);
+    memcpy(p + 1, " Macchina  1 ", 13);
+    VERO(ric_pacchetto(&R, p, 14) == RIC_NOME); UGUALI_S(R.nome, "Macchina 1");
+    p[1] = ' ';
+    VERO(ric_pacchetto(&R, p, 2) == RIC_NOME); UGUALI_S(R.nome, "");
+    memset(p + 1, 'A', 25);
+    VERO(ric_pacchetto(&R, p, 26) == RIC_ERRORE && R.errore == ERR_NOME);
+    // 'N' non interrompe un invio in corso (come 'S')
+    uint8_t q[9];
+    q[0] = 'I'; for (int i = 0; i < 4; i++) { q[1 + i] = (uint8_t)(3u >> (8 * i)); q[5 + i] = 0; }
+    ric_pacchetto(&R, q, 9);
+    p[0] = 'N';
+    VERO(ric_pacchetto(&R, p, 1) == RIC_LEGGI_NOME && R.attivo);
+    // risposta
+    char r[48];
+    risposta_nome(r, sizeof(r), "Macchina 1 3F2A");
+    UGUALI_S(r, "NOME Macchina 1 3F2A");
+    risposta_errore(r, sizeof(r), ERR_NOME, 0);
+    UGUALI_S(r, "ERRORE NOME 0");
+
+    // blocco nella flash: si scrive e si rilegge, tre volte di fila, sempre negli stessi 64 byte
+    uint8_t blocco[DATI_BLOCCO_NOME + 8];
+    memset(blocco, 0xAB, sizeof(blocco));
+    const char *nomi[] = { "Macchina 1", "", "ABCDEFGHIJKLMNOPQRSTUVWX" };
+    for (int giro = 0; giro < 3; giro++) {
+        for (size_t i = 0; i < 3; i++) {
+            dati_blocco_nome_scrivi(blocco, nomi[i]);
+            VERO(dati_blocco_nome_leggi(blocco, n)); UGUALI_S(n, nomi[i]);
+            for (size_t k = DATI_BLOCCO_NOME; k < sizeof(blocco); k++) VERO(blocco[k] == 0xAB);   // non esce
+        }
+    }
+    // flash vuota (0xFF) o rovinata: niente nome
+    memset(blocco, 0xFF, DATI_BLOCCO_NOME);
+    VERO(!dati_blocco_nome_leggi(blocco, n)); UGUALI_S(n, "");
+    dati_blocco_nome_scrivi(blocco, "Macchina 1");
+    blocco[10] ^= 1;
+    VERO(!dati_blocco_nome_leggi(blocco, n)); UGUALI_S(n, "");
+    dati_blocco_nome_scrivi(blocco, "Macchina 1");
+    blocco[DATI_BLOCCO_NOME - 1] ^= 0x80;
+    VERO(!dati_blocco_nome_leggi(blocco, n));
+}
+
+// Protocollo con il nome: salva, rilegge, rifiuta mentre scrive o se la flash non riesce.
+static char nome_salvato[DATI_NOME_SCELTO_MAX + 1];
+static int salvataggi_nome;
+static bool flash_ok = true;
+static bool salva_nome_prova(const char *nome, void *ctx) {
+    (void)ctx;
+    salvataggi_nome++;
+    if (!flash_ok) return false;
+    strcpy(nome_salvato, nome);
+    return true;
+}
+
+static void test_protocollo_nome(void) {
+    printf("protocollo del nome\n");
+    static dati_t nuovi;
+    motore_t m;
+    memset(&D, 0, sizeof(D));
+    motore_init(&m, &D, 0);
+    sistema_t s = { .dati = &D, .nuovi = &nuovi, .motore = &m, .codice = CODICE_NESSUNO,
+                    .id = "E6614103E7523F2A", .salva_nome = salva_nome_prova };
+    char out[64];
+    uint8_t p[40] = { 'N' };
+    ric_azzera(&R);
+    protocollo_elabora(&s, &R, false, p, 1, out, sizeof(out), 0);
+    UGUALI_S(out, "NOME Chiavetta misure 3F2A");
+    memcpy(p + 1, "Macchina 1", 10);
+    protocollo_elabora(&s, &R, false, p, 11, out, sizeof(out), 0);   // anche dal Bluetooth
+    UGUALI_S(out, "NOME Macchina 1 3F2A");
+    UGUALI_S(nome_salvato, "Macchina 1");
+    UGUALI_S(s.nome, "Macchina 1");
+    protocollo_elabora(&s, &R, false, p, 1, out, sizeof(out), 0);
+    UGUALI_S(out, "NOME Macchina 1 3F2A");
+    // flash che non riesce: il nome resta quello di prima
+    flash_ok = false;
+    memcpy(p + 1, "Macchina 2", 10);
+    protocollo_elabora(&s, &R, true, p, 11, out, sizeof(out), 0);
+    UGUALI_S(out, "ERRORE MEMORIA 0");
+    UGUALI_S(s.nome, "Macchina 1");
+    flash_ok = true;
+    // mentre scrive: niente salvataggio
+    m.stato = ST_SCRIVE;
+    int prima = salvataggi_nome;
+    protocollo_elabora(&s, &R, true, p, 11, out, sizeof(out), 0);
+    UGUALI_S(out, "ERRORE OCCUPATO 0");
+    VERO(salvataggi_nome == prima);
+    protocollo_elabora(&s, &R, true, p, 1, out, sizeof(out), 0);   // leggerlo si puo'
+    UGUALI_S(out, "NOME Macchina 1 3F2A");
+    m.stato = ST_PRONTO;
+    // nome non valido
+    memcpy(p + 1, "Macchina:2", 10);
+    protocollo_elabora(&s, &R, true, p, 11, out, sizeof(out), 0);
+    UGUALI_S(out, "ERRORE NOME 0");
+    // di nuovo il nome di fabbrica
+    p[1] = ' ';
+    protocollo_elabora(&s, &R, true, p, 2, out, sizeof(out), 0);
+    UGUALI_S(out, "NOME Chiavetta misure 3F2A");
+    UGUALI_S(nome_salvato, "");
+}
+
 int main(void) {
     test_crc();
     test_analizza();
@@ -628,6 +769,8 @@ int main(void) {
     test_telaio();
     test_risposte();
     test_nome();
+    test_nome_scelto();
+    test_protocollo_nome();
     layout_t de, it;
     layout_base(&de, "DE");
     layout_base(&it, "IT");

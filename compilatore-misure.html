@@ -527,7 +527,7 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
         <li>Con i tre tasti, facoltativi: <b>Ferma</b> si ferma dopo il valore in corso, <b>Ricomincia</b> torna alla prima coppia.</li>
         <li><b>Controlla la chiavetta</b> dice cosa contiene, a che punto è e se i valori sono uguali alla tabella. Via Bluetooth funziona anche con la chiavetta collegata alla macchina e non fa partire nessun tasto.</li>
         <li>Prima volta col Bluetooth: imposta il codice con il cavo (nelle <a href="#impostazioni">Impostazioni</a>, «Chiavetta»), poi tieni premuto il pulsante <b>5 secondi</b> (doppio lampo) e invia dal telefono entro un minuto: il telefono chiede il codice. Si ricorda un solo telefono.</li>
-        <li>Più chiavette: ognuna ha un codice di 4 caratteri nel nome (<b>Chiavetta misure 3F2A</b>), che il sito mostra dopo Invia e Controlla. Scrivilo sul case.</li>
+        <li>Più chiavette: ognuna ha un codice di 4 caratteri nel nome (<b>Chiavetta misure 3F2A</b>), che il sito mostra dopo Invia e Controlla. Scrivilo sul case. Puoi anche darle un nome, per esempio <b>Macchina 1</b> (nelle <a href="#impostazioni">Impostazioni</a>, «Chiavetta» → «Nome della chiavetta»): il codice resta in fondo, <b>Macchina 1 3F2A</b>.</li>
         <li>La chiavetta manda solo cifre, il "−" del tastierino numerico e INVIO: funziona con layout tedesco, italiano e inglese.</li>
         <li><b>Controlla tutti i valori sullo schermo della macchina prima di avviare la tastatura.</b></li>
       </ol>
@@ -684,6 +684,16 @@ footer { color: var(--tenue); font-size: 13px; margin-top: 24px; }
         </div>
       </div>
       <div id="esito-codice" aria-live="polite"></div>
+      <h3 id="titolo-nome-ch">Nome della chiavetta</h3>
+      <p class="nota">Un nome per riconoscerla, per esempio <b>Macchina 1</b>: si vede sul telefono, nella lista del sito e in Windows, sempre seguito dal codice di 4 caratteri (<b>Macchina 1 3F2A</b>). Al massimo 24 caratteri: lettere senza accenti, cifre, spazio e <b>- _ . ( ) /</b>. Si imposta con il collegamento scelto nella scheda Chiavetta (Bluetooth o cavo) e resta nella chiavetta: il sito non lo salva. Sul telefono il nome nuovo può comparire solo dopo un nuovo abbinamento; in Windows dopo aver ricollegato la chiavetta.</p>
+      <div class="impostazioni">
+        <label class="campo"><span>Nome</span><input type="text" id="ch-nome" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Macchina 1"></label>
+        <div class="pulsanti">
+          <button type="button" id="btn-ch-nome">Imposta il nome</button>
+          <button type="button" id="btn-ch-nome-fabbrica">Nome di fabbrica</button>
+        </div>
+      </div>
+      <div id="esito-nome" aria-live="polite"></div>
       <h3 id="titolo-firmware">Firmware</h3>
       <p class="nota">Firmware per il Pico 2 W: <a href="https://alberico7.github.io/compilatore-misure/chiavetta.uf2" download>scarica chiavetta.uf2</a> (versione <b id="ch-versione"></b>).
           Per installarlo tieni premuto <b>BOOTSEL</b> sul Pico, collegalo al PC e copia il file nell'unità <b>RP2350</b> che compare.
@@ -4004,17 +4014,33 @@ var Chiavetta = (function () {
   var NESSUN_CODICE = 0xFFFFFFFF;
   var ATTESA_RISPOSTA_MS = 8000;
   /* Versione del firmware pubblicato sul sito: build.js la prende da chiavetta/CMakeLists.txt. */
-  var VERSIONE_PUBBLICATA = '1.4.0';
+  var VERSIONE_PUBBLICATA = '1.5.0';
   function versionePubblicata() { return /^\d+\.\d+\.\d+$/.test(VERSIONE_PUBBLICATA) ? VERSIONE_PUBBLICATA : null; }
 
   /* Nome della chiavetta: "Chiavetta misure 3F2A" (Bluetooth e tastiera) o "... 3F2A - caricamento"
      (cavo), con le ultime 4 cifre dell'ID del chip (dati_nome in chiavetta/src/dati.c).
      Restituisce il codice ("3F2A"), o null con un firmware vecchio, che si chiama solo "Chiavetta misure". */
   var NOME_BASE = 'Chiavetta misure';
+  /* Con un nome scelto (docs/2026-12-11-nome-scelto-chiavetta.md) il codice resta in fondo:
+     "Macchina 1 3F2A". Il nome arriva solo da una chiavetta scelta per servizio o VID/PID. */
   function codiceDaNome(nome) {
-    var m = /^Chiavetta misure ([0-9A-F]{4})(?: - caricamento)?$/.exec(String(nome || '').trim());
+    var m = /^\S.* ([0-9A-F]{4})(?: - caricamento)?$/.exec(String(nome || '').trim());
     return m ? m[1] : null;
   }
+
+  /* Nome scelto: stesse regole di dati_nome_pulisci (chiavetta/src/dati.c). Toglie gli spazi
+     all'inizio e in fondo e riduce a uno quelli in mezzo. "" = nome di fabbrica.
+     Restituisce il nome pulito, oppure null se è troppo lungo o ha caratteri non ammessi. */
+  var NOME_SCELTO_MAX = 24;
+  var CARATTERI_NOME = /^[A-Za-z0-9 ._()\/-]*$/;
+  function pulisciNome(testo) {
+    var s = String(testo == null ? '' : testo);
+    if (!CARATTERI_NOME.test(s)) return null;
+    s = s.trim().replace(/ +/g, ' ');
+    return s.length <= NOME_SCELTO_MAX ? s : null;
+  }
+  /* Mentre si scrive nel campo: via i caratteri non ammessi (gli spazi si sistemano all'invio). */
+  function soloCaratteriNome(testo) { return String(testo || '').replace(/[^A-Za-z0-9 ._()\/-]/g, ''); }
 
   /* < 0 se a è più vecchia di b, 0 se uguali, > 0 se più nuova ("1.10.0" > "1.9.3"). */
   function confrontaVersioni(a, b) {
@@ -4107,6 +4133,15 @@ var Chiavetta = (function () {
   }
 
   function pacchettoStato() { return new Uint8Array([0x53]); }
+  /* 'N' da solo legge il nome; 'N' + nome lo imposta; un nome vuoto diventa uno spazio (nome di fabbrica). */
+  function pacchettoLeggiNome() { return new Uint8Array([0x4E]); }
+  function pacchettoNome(nome) {
+    var s = pulisciNome(nome);
+    if (s == null) throw new Error('Nome non valido: ' + nome);
+    var b = [0x4E];
+    (s || ' ').split('').forEach(function (c) { b.push(c.charCodeAt(0)); });
+    return new Uint8Array(b);
+  }
   function pacchettoCodice(codice) {
     return new Uint8Array([0x50].concat(u32(codice == null ? NESSUN_CODICE : codice)));
   }
@@ -4132,7 +4167,8 @@ var Chiavetta = (function () {
     OCCUPATO: 'la chiavetta sta scrivendo: aspetta che finisca o fermala',
     CODICE: 'codice non valido (il codice si imposta solo con il cavo)',
     PACCHETTO: 'dati non riconosciuti',
-    MEMORIA: 'salvataggio nella chiavetta non riuscito'
+    MEMORIA: 'salvataggio nella chiavetta non riuscito',
+    NOME: 'nome non valido (al massimo 24 caratteri: lettere senza accenti, cifre, spazio e - _ . ( ) /)'
   };
 
   var STATI = {
@@ -4142,6 +4178,8 @@ var Chiavetta = (function () {
 
   /* Interpreta la risposta di testo della chiavetta. */
   function risposta(s) {
+    var nome = /^NOME (\S.*)$/.exec(String(s).trim());   // il nome ha spazi: si prende tutto il resto
+    if (nome) return { tipo: 'nome', nome: nome[1], codice: codiceDaNome(nome[1]) };
     var p = String(s).trim().split(/\s+/);
     if (p[0] === 'OK' && p.length === 3) return { tipo: 'ok', n: +p[1], crc: p[2] };
     if (p[0] === 'ERRORE' && p.length === 3) {
@@ -4246,12 +4284,34 @@ var Chiavetta = (function () {
     });
   }
 
-  /* Messaggio leggibile per un errore del browser durante il collegamento. */
-  function messaggioCollegamento(e, tipo) {
+  /* Bluetooth: Chromium (Chrome, Edge, Brave) dà NotFoundError anche quando la finestra di scelta non si apre
+     proprio; cambia solo il testo (docs/2026-12-12-messaggio-bluetooth.md). null = finestra chiusa o testo sconosciuto. */
+  var BRAVE_BT = ' In Brave controlla anche brave://settings/content/bluetoothDevices e, in brave://flags, «Web Bluetooth API».';
+  function motivoBluetooth(msg) {
+    var t = String(msg || '').toLowerCase();
+    if (t.indexOf('globally disabled') >= 0) {
+      return 'Il Bluetooth dei siti è spento in questo browser: attivalo nelle impostazioni (Dispositivi Bluetooth), oppure usa Chrome o Edge.';
+    }
+    if (t.indexOf('blocked') >= 0) {
+      return 'Il browser ha bloccato il Bluetooth per questo sito. Sbloccalo dall\'icona a sinistra dell\'indirizzo → Impostazioni sito → ' +
+        'Dispositivi Bluetooth: «Chiedi». Poi ricarica la pagina.';
+    }
+    if (t.indexOf('adapter') >= 0) return 'Il Bluetooth di questo dispositivo è spento o non disponibile: accendilo e riprova.';
+    return null;
+  }
+
+  /* Messaggio leggibile per un errore del browser durante il collegamento. brave: per le prove (di solito si guarda navigator.brave). */
+  function messaggioCollegamento(e, tipo, brave) {
     var nome = e && e.name, msg = (e && e.message) || String(e);
-    if (nome === 'NotFoundError') return tipo === 'cavo'
-      ? 'Nessuna chiavetta scelta. Collegala tenendo premuto il pulsante (LED che lampeggia) e riprova.'
-      : 'Nessuna chiavetta scelta. Controlla che sia accesa, vicina e con il Bluetooth attivo (codice impostato).';
+    if (brave === undefined) brave = typeof navigator !== 'undefined' && !!navigator.brave;
+    if (nome === 'NotFoundError' && tipo === 'cavo') return 'Nessuna chiavetta scelta. Collegala tenendo premuto il pulsante (LED che lampeggia) e riprova.';
+    if (nome === 'NotFoundError') {
+      var motivo = motivoBluetooth(msg);
+      if (motivo) return motivo + (brave ? BRAVE_BT : '');
+      var chiusa = /cancel/i.test(msg) || !msg;
+      return 'Nessuna chiavetta scelta. Controlla che sia accesa, vicina e con il Bluetooth attivo (codice impostato).' +
+        (chiusa ? '' : ' (Il browser dice: ' + msg + ')');
+    }
     if (nome === 'SecurityError' || nome === 'NotAllowedError') return 'Il browser non ha dato il permesso: ' + msg;
     if (nome === 'NetworkError') return 'Collegamento perso: ' + msg + ' Avvicina la chiavetta e riprova.';
     return msg;
@@ -4262,6 +4322,8 @@ var Chiavetta = (function () {
     SERVIZIO: SERVIZIO, COMANDO: COMANDO, RISPOSTA: RISPOSTA, USB_VID: USB_VID, USB_PID_CARICAMENTO: USB_PID_CARICAMENTO,
     ERRORI: ERRORI, STATI: STATI, versionePubblicata: versionePubblicata, confrontaVersioni: confrontaVersioni,
     NOME_BASE: NOME_BASE, codiceDaNome: codiceDaNome,
+    NOME_SCELTO_MAX: NOME_SCELTO_MAX, pulisciNome: pulisciNome, soloCaratteriNome: soloCaratteriNome,
+    pacchettoLeggiNome: pacchettoLeggiNome, pacchettoNome: pacchettoNome,
     crc32: crc32, esa: esa, codifica: codifica, controlla: controlla, testo: testo, pacchetti: pacchetti,
     pacchettoStato: pacchettoStato, pacchettoCodice: pacchettoCodice, telaio: telaio, risposta: risposta,
     bluetoothDisponibile: bluetoothDisponibile, usbDisponibile: usbDisponibile,
@@ -4334,6 +4396,7 @@ var AppChiavetta = (function () {
       document.querySelectorAll('input[name=ch-mezzo]').forEach(function (r) { r.checked = r.value === m; r.disabled = occupata; });
       $('btn-ch-invia').hidden = $('btn-ch-controlla').hidden = !m;
       $('btn-ch-codice').disabled = $('btn-ch-spegni').disabled = d.indexOf('cavo') < 0 || occupata;
+      $('btn-ch-nome').disabled = $('btn-ch-nome-fabbrica').disabled = !m || occupata;
 
       var nota = [];
       if (d.indexOf('bluetooth') < 0) nota.push('Questo browser non può usare il Bluetooth dei siti: serve Chrome su Android, oppure Chrome o Edge sul PC.');
@@ -4434,6 +4497,20 @@ var AppChiavetta = (function () {
       return { classe: classe, html: righe.join('<br>') };
     }
 
+    /* Prima riga di Controlla: "Chiavetta <b>Macchina 1</b> (3F2A)" con un nome scelto, "Chiavetta <b>3F2A</b>"
+       senza, niente con un firmware vecchio. n: risposta al pacchetto 'N' (null se non supportato). */
+    function intestazione(c, n) {
+      if (n && n.tipo === 'nome') {
+        var cod = n.codice || (c && c.codice);
+        var scelto = cod ? n.nome.slice(0, -(cod.length + 1)) : n.nome;
+        if (scelto && scelto !== Chiavetta.NOME_BASE) {
+          return 'Chiavetta <b>' + esc(scelto) + '</b>' + (cod ? ' (' + esc(cod) + ')' : '') + '<br>';
+        }
+        return cod ? 'Chiavetta <b>' + esc(cod) + '</b><br>' : '';
+      }
+      return c && c.codice ? 'Chiavetta' + codice(c) + '<br>' : '';
+    }
+
     function controlla() {
       var tipo = mezzo();
       if (!tipo) return;
@@ -4441,9 +4518,36 @@ var AppChiavetta = (function () {
         return c.invia([Chiavetta.pacchettoStato()]).then(function (r) {
           if (r.tipo !== 'stato') { rispostaInattesa(r); return; }
           var s = descriviStato(r, dati());
-          esito(s.classe, (c.codice ? 'Chiavetta' + codice(c) + '<br>' : '') + s.html);
+          // il nome scelto: un firmware senza nomi risponde ERRORE PACCHETTO, e resta la riga di prima
+          return c.invia([Chiavetta.pacchettoLeggiNome()]).then(function (n) {
+            esito(s.classe, intestazione(c, n) + s.html);
+          });
         });
       });
+    }
+
+    /* docs/2026-12-11-nome-scelto-chiavetta.md: il nome si imposta con il collegamento scelto e resta nella chiavetta. */
+    function impostaNome(fabbrica) {
+      var tipo = mezzo();
+      if (!tipo || occupata) return;
+      var nome = fabbrica ? '' : Chiavetta.pulisciNome($('ch-nome').value);
+      if (nome == null || (!fabbrica && !nome)) {
+        dove = 'esito-nome';
+        esito('errore', nome == null ? esc('Nome non valido: al massimo ' + Chiavetta.NOME_SCELTO_MAX +
+          ' caratteri, solo lettere senza accenti, cifre, spazio e - _ . ( ) /.') : 'Scrivi un nome, oppure premi «Nome di fabbrica».');
+        return;
+      }
+      if (!fabbrica) $('ch-nome').value = nome;
+      conChiavetta(tipo, 'Invio del nome', function (c) {
+        return c.invia([Chiavetta.pacchettoNome(nome)]).then(function (r) {
+          if (r.tipo === 'nome') {
+            esito('ok', 'Nome della chiavetta: <b>' + esc(r.nome) + '</b>.<br>Sul telefono il nome nuovo può comparire solo dopo un nuovo abbinamento' +
+              ' (pulsante tenuto 5 secondi); in Windows dopo aver ricollegato la chiavetta.');
+          } else if (r.tipo === 'errore' && r.codice === 'PACCHETTO') {
+            esito('avviso', 'Questa chiavetta ha un firmware senza nomi: aggiornala (vedi ' + FIRMWARE + ').');
+          } else rispostaInattesa(r);
+        });
+      }, 'esito-nome');
     }
 
     function impostaCodice(spegni) {
@@ -4494,6 +4598,12 @@ var AppChiavetta = (function () {
       $('btn-ch-codice').addEventListener('click', function () { impostaCodice(false); });
       $('btn-ch-spegni').addEventListener('click', function () { impostaCodice(true); });
       $('ch-codice').addEventListener('input', function () { this.value = this.value.replace(/\D/g, '').slice(0, 6); });
+      $('btn-ch-nome').addEventListener('click', function () { impostaNome(false); });
+      $('btn-ch-nome-fabbrica').addEventListener('click', function () { impostaNome(true); });
+      $('ch-nome').addEventListener('input', function () {
+        var pulito = Chiavetta.soloCaratteriNome(this.value);
+        if (pulito !== this.value) this.value = pulito;
+      });
     }
 
     function applicaImpostazioni() {

@@ -87,6 +87,7 @@ Si possono usare più chiavette nello stesso momento, ognuna con il suo telefono
 - **Ogni chiavetta ha un codice di 4 caratteri**, per esempio `3F2A`: sono le ultime cifre del numero del chip del Pico. Non si imposta: c'è già, ed è sempre lo stesso, anche dopo un aggiornamento del firmware.
 - Il codice è nel nome che vedi sul telefono, sul sito e in Windows: **"Chiavetta misure 3F2A"**. Dopo **Invia** e **Controlla la chiavetta** il sito scrive quale chiavetta ha usato.
 - **Scrivi il codice sul case**, con un pennarello o un'etichetta, così sai sempre quale prendere dalla lista.
+- **Puoi darle un nome**, per esempio "Macchina 1": nel sito, **Impostazioni** → «Chiavetta» → «Nome della chiavetta». Si imposta con il Bluetooth o con il cavo e resta nella chiavetta, anche dopo un aggiornamento del firmware. Il codice resta in fondo: **"Macchina 1 3F2A"**. Al massimo 24 caratteri: lettere senza accenti, cifre, spazio e `- _ . ( ) /`. «Nome di fabbrica» torna a "Chiavetta misure 3F2A". Sul telefono il nome nuovo può comparire solo dopo un nuovo abbinamento; in Windows dopo aver ricollegato la chiavetta.
 - Ogni chiavetta tiene **un solo telefono** abbinato. Un telefono si può abbinare a più chiavette.
 - Per il primo abbinamento, tieni aperta la finestra (5 secondi) su **una chiavetta alla volta**.
 - Un telefono già abbinato con un firmware precedente può mostrare ancora il nome vecchio, "Chiavetta misure". Funziona lo stesso; per vedere il nome nuovo, rifai l'abbinamento.
@@ -149,6 +150,71 @@ Via Bluetooth funziona anche con la chiavetta collegata alla macchina: non cambi
 - **"Collegamento perso" al primo invio:** apri l'abbinamento (pulsante tenuto 5 secondi) e riprova entro un minuto.
 - **La chiavetta rifiuta i dati mentre scrive:** aspetta che finisca, oppure fermala con una pressione (o con Ferma).
 
+## Versione PS/2
+
+Per una macchina che non riconosce le tastiere USB, la chiavetta si può montare su una **presa PS/2**. Il firmware è lo stesso: la chiavetta capisce da sola dove scrivere. Va sulla presa della tastiera (di solito viola) e sta **in mezzo** tra la macchina e la sua tastiera:
+
+```
+macchina ──PS/2── [ chiavetta ] ──PS/2── tastiera della macchina
+```
+
+Per la macchina c'è una tastiera sola. La chiavetta passa alla macchina tutto quello che scrivi con la tastiera, e infila i suoi valori solo tra un tasto e l'altro. Funziona anche senza la tastiera collegata.
+
+> **Se la chiavetta si guasta, non funziona nemmeno la tastiera della macchina**, perché passa da lei. In quel caso basta staccarla e collegare la tastiera direttamente alla macchina, a macchina spenta.
+
+### Cosa serve in più
+
+- **Traslatore di livello bidirezionale a 4 canali**, per esempio **Pololu 2595**. La PS/2 lavora a 5 V, il Pico a 3,3 V. Il Pololu non ha piedini di massa: la massa della PS/2 va direttamente al Pico.
+- **Fusibile ripristinabile** da 250 mA, per esempio **Littelfuse RXEF025** o Bourns MF-R025.
+- **Diodo Schottky 1N5819** (o 1N5817).
+- **2 resistenze da 4,7 kΩ**, 1/4 W, per il lato tastiera.
+- **Prolunga PS/2 maschio–femmina**, da tagliare a metà: il maschio va alla macchina, la femmina riceve la tastiera.
+
+### Collegamenti
+
+Nella spina PS/2 servono quattro fili: **pin 1** dati, **pin 3** massa, **pin 4** +5 V, **pin 5** clock. I colori cambiano da cavo a cavo: controllali con il tester.
+
+| Dal cavo | Al modulo / al Pico |
+|---|---|
+| +5 V (lato macchina) | **prima il fusibile**, poi: **HV** del modulo; il diodo (riga verso il Pico) al **VSYS** (pin 39); il +5 V del lato tastiera |
+| Massa (tutti e due i lati) | **GND** del Pico, **pin 13** (i GND del Pico sono tutti uniti; i tasti usano il pin 18). Non il pin 3: sta accanto ai dati |
+| Dati e clock lato macchina | H4, H3 → L4, L3 → **GP2** dati (pin 4) e **GP3** clock (pin 5) |
+| Dati e clock lato tastiera | H2, H1 → L2, L1 → **GP4** dati (pin 6) e **GP5** clock (pin 7) |
+| H2 e H1 (dati e clock lato tastiera) | una resistenza da **4,7 kΩ** ciascuno verso **HV** (+5 V dopo il fusibile) |
+| **3V3 OUT** del Pico (pin 36) | **LV** del modulo |
+
+Il pulsante (o i tre tasti) resta dove è sulla chiavetta USB. Controlla i nomi dei piedini sulla scritta del modulo prima di saldare.
+
+**Del Pico si saldano solo i piedini che servono:** 4–7, 13, 17–20, 36 e 39, più qualche piedino libero per tenerlo fermo. Gli altri restano senza stagno, con la coda tagliata corta. Così accanto ai dati, ai clock, a VSYS e al 3V3 non c'è niente che possa fare corto, e il pin 37 (EN), che sta accanto al 3V3, non si può collegare per errore. Meglio saldare il Pico direttamente: uno zoccolo con contatti incerti lo fa spegnere.
+
+I quattro canali del modulo sono uguali: va bene qualunque, purché Hx e Lx abbiano lo stesso numero. Qui si usano i canali 4 e 3 per la macchina e 2 e 1 per la tastiera, come nella disposizione per la scatola stampata (`case/LEGGIMI.md`), così sulla millefori i fili restano dritti. Il modulo non ha piedini di massa.
+
+**Le due resistenze da 4,7 kΩ** si aggiungono a quelle da 10 kΩ del modulo, solo sul lato tastiera: fanno risalire più in fretta i dati e il clock della tastiera, così un disturbo non viene letto come un colpo di clock in più. Il lato macchina non ne ha bisogno, perché la macchina ha già le sue. Dove vanno sulla millefori: `docs/2026-12-08-resistenze-tastiera-ps2.md`.
+
+### Prima di collegarla alla macchina
+
+Un passo alla volta. Se un passo non va, fermati e capisci perché prima di andare avanti.
+
+1. **Col tester, a chiavetta montata e scollegata da tutto:**
+   - tra +5 V (pin 4) e massa (pin 3) della spina maschio **nessun corto**: la resistenza deve essere alta, sopra qualche kΩ; lo stesso sulla presa femmina;
+   - ogni filo va al punto giusto, e clock e dati non toccano né la massa né il +5 V.
+2. **Prova del diodo.** Alimenta la chiavetta da un caricatore USB (non dal PC), con la PS/2 scollegata. Sul pin 4 della spina maschio il tester deve leggere **meno di 3 V** (0 V, oppure 2–3 V che arrivano dal modulo attraverso le sue resistenze: è normale). Se legge più di 4 V il diodo è al contrario: non collegarla a niente finché non lo correggi.
+3. **Installa il firmware** come sopra. Il LED si comporta come sulla chiavetta USB.
+4. **Prima prova su un vecchio PC con presa PS/2, non sulla macchina:**
+   - collega la chiavetta **a PC spento**, prima senza tastiera e poi con la tastiera;
+   - accendi, scrivi nel Blocco note con la tastiera, poi premi il pulsante della chiavetta (con dei valori caricati);
+   - controlla che le luci Bloc Num seguano la tastiera;
+   - col tester, a PC acceso: tra pin 4 e pin 3 sul lato tastiera circa 4,6–4,8 V, e sul VSYS del Pico circa 4,3 V;
+   - tocca il modulo e il Pico: niente deve scaldare.
+5. **Solo dopo, sulla macchina**, sempre a macchina spenta. La prima volta scrivi in un campo dove un errore non fa niente, mai con un ciclo pronto a partire.
+
+### Uso
+
+- **Si collega e si stacca solo a macchina spenta.** La PS/2 non è fatta per essere collegata a macchina accesa, e Windows cerca la tastiera solo all'avvio.
+- La chiavetta si accende con la macchina, prendendo la corrente dalla presa PS/2.
+- **I valori si caricano via Bluetooth**, come sempre, anche a macchina accesa. Per caricarli con il cavo, o per aggiornare il firmware, **prima staccala dalla macchina** e poi collegala al telefono o al PC.
+- Mentre la chiavetta scrive, non premere tasti sulla tastiera della macchina.
+
 ## Per sviluppatori
 
 Il firmware è in C, con l'[SDK ufficiale Raspberry Pi](https://github.com/raspberrypi/pico-sdk) 2.3.1. Usa **TinyUSB** per tastiera e WebUSB e **BTstack** per il Bluetooth LE.
@@ -158,8 +224,10 @@ Il firmware è in C, con l'[SDK ufficiale Raspberry Pi](https://github.com/raspb
 | `src/dati.c` | Parte pura: lettura e controllo del testo, CRC-32, tasti, protocollo |
 | `src/motore.c` | Parte pura: scrittura, pulsante e tasti, LED |
 | `src/protocollo.c` | Parte pura: cosa fare con ogni pacchetto ricevuto |
-| `src/main.c`, `src/usb.c`, `src/ble.c`, `src/memoria.c`, `src/chiavetta.gatt` | Le parti che usano l'hardware |
-| `test/test_dati.c` | Test della parte pura (con `npm test`, oppure da solo) |
+| `src/ps2.c` | Parte pura della PS/2: comandi della macchina, tastiera vera, tasti inseriti tra un tasto e l'altro |
+| `src/main.c`, `src/usb.c`, `src/ble.c`, `src/memoria.c`, `src/ps2_pio.c`, `src/chiavetta.gatt` | Le parti che usano l'hardware (la PS/2 gira sul secondo core) |
+| `src/ps2x2pico/` | Programmi PIO della PS/2, da [ps2x2pico](https://github.com/No0ne/ps2x2pico) (MIT) |
+| `test/test_dati.c`, `test/test_ps2.c` | Test della parte pura (con `npm test`, oppure da soli) |
 | `test/simulatore.c` | Pico simulato usato dai test del sito |
 | `compila.ps1` | Compilazione su Windows con gli strumenti dell'estensione VS Code (`npm run firmware`) |
 

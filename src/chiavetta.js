@@ -20,10 +20,26 @@ var Chiavetta = (function () {
      (cavo), con le ultime 4 cifre dell'ID del chip (dati_nome in chiavetta/src/dati.c).
      Restituisce il codice ("3F2A"), o null con un firmware vecchio, che si chiama solo "Chiavetta misure". */
   var NOME_BASE = 'Chiavetta misure';
+  /* Con un nome scelto (docs/2026-12-11-nome-scelto-chiavetta.md) il codice resta in fondo:
+     "Macchina 1 3F2A". Il nome arriva solo da una chiavetta scelta per servizio o VID/PID. */
   function codiceDaNome(nome) {
-    var m = /^Chiavetta misure ([0-9A-F]{4})(?: - caricamento)?$/.exec(String(nome || '').trim());
+    var m = /^\S.* ([0-9A-F]{4})(?: - caricamento)?$/.exec(String(nome || '').trim());
     return m ? m[1] : null;
   }
+
+  /* Nome scelto: stesse regole di dati_nome_pulisci (chiavetta/src/dati.c). Toglie gli spazi
+     all'inizio e in fondo e riduce a uno quelli in mezzo. "" = nome di fabbrica.
+     Restituisce il nome pulito, oppure null se è troppo lungo o ha caratteri non ammessi. */
+  var NOME_SCELTO_MAX = 24;
+  var CARATTERI_NOME = /^[A-Za-z0-9 ._()\/-]*$/;
+  function pulisciNome(testo) {
+    var s = String(testo == null ? '' : testo);
+    if (!CARATTERI_NOME.test(s)) return null;
+    s = s.trim().replace(/ +/g, ' ');
+    return s.length <= NOME_SCELTO_MAX ? s : null;
+  }
+  /* Mentre si scrive nel campo: via i caratteri non ammessi (gli spazi si sistemano all'invio). */
+  function soloCaratteriNome(testo) { return String(testo || '').replace(/[^A-Za-z0-9 ._()\/-]/g, ''); }
 
   /* < 0 se a è più vecchia di b, 0 se uguali, > 0 se più nuova ("1.10.0" > "1.9.3"). */
   function confrontaVersioni(a, b) {
@@ -116,6 +132,15 @@ var Chiavetta = (function () {
   }
 
   function pacchettoStato() { return new Uint8Array([0x53]); }
+  /* 'N' da solo legge il nome; 'N' + nome lo imposta; un nome vuoto diventa uno spazio (nome di fabbrica). */
+  function pacchettoLeggiNome() { return new Uint8Array([0x4E]); }
+  function pacchettoNome(nome) {
+    var s = pulisciNome(nome);
+    if (s == null) throw new Error('Nome non valido: ' + nome);
+    var b = [0x4E];
+    (s || ' ').split('').forEach(function (c) { b.push(c.charCodeAt(0)); });
+    return new Uint8Array(b);
+  }
   function pacchettoCodice(codice) {
     return new Uint8Array([0x50].concat(u32(codice == null ? NESSUN_CODICE : codice)));
   }
@@ -141,7 +166,8 @@ var Chiavetta = (function () {
     OCCUPATO: 'la chiavetta sta scrivendo: aspetta che finisca o fermala',
     CODICE: 'codice non valido (il codice si imposta solo con il cavo)',
     PACCHETTO: 'dati non riconosciuti',
-    MEMORIA: 'salvataggio nella chiavetta non riuscito'
+    MEMORIA: 'salvataggio nella chiavetta non riuscito',
+    NOME: 'nome non valido (al massimo 24 caratteri: lettere senza accenti, cifre, spazio e - _ . ( ) /)'
   };
 
   var STATI = {
@@ -151,6 +177,8 @@ var Chiavetta = (function () {
 
   /* Interpreta la risposta di testo della chiavetta. */
   function risposta(s) {
+    var nome = /^NOME (\S.*)$/.exec(String(s).trim());   // il nome ha spazi: si prende tutto il resto
+    if (nome) return { tipo: 'nome', nome: nome[1], codice: codiceDaNome(nome[1]) };
     var p = String(s).trim().split(/\s+/);
     if (p[0] === 'OK' && p.length === 3) return { tipo: 'ok', n: +p[1], crc: p[2] };
     if (p[0] === 'ERRORE' && p.length === 3) {
@@ -255,12 +283,34 @@ var Chiavetta = (function () {
     });
   }
 
-  /* Messaggio leggibile per un errore del browser durante il collegamento. */
-  function messaggioCollegamento(e, tipo) {
+  /* Bluetooth: Chromium (Chrome, Edge, Brave) dà NotFoundError anche quando la finestra di scelta non si apre
+     proprio; cambia solo il testo (docs/2026-12-12-messaggio-bluetooth.md). null = finestra chiusa o testo sconosciuto. */
+  var BRAVE_BT = ' In Brave controlla anche brave://settings/content/bluetoothDevices e, in brave://flags, «Web Bluetooth API».';
+  function motivoBluetooth(msg) {
+    var t = String(msg || '').toLowerCase();
+    if (t.indexOf('globally disabled') >= 0) {
+      return 'Il Bluetooth dei siti è spento in questo browser: attivalo nelle impostazioni (Dispositivi Bluetooth), oppure usa Chrome o Edge.';
+    }
+    if (t.indexOf('blocked') >= 0) {
+      return 'Il browser ha bloccato il Bluetooth per questo sito. Sbloccalo dall\'icona a sinistra dell\'indirizzo → Impostazioni sito → ' +
+        'Dispositivi Bluetooth: «Chiedi». Poi ricarica la pagina.';
+    }
+    if (t.indexOf('adapter') >= 0) return 'Il Bluetooth di questo dispositivo è spento o non disponibile: accendilo e riprova.';
+    return null;
+  }
+
+  /* Messaggio leggibile per un errore del browser durante il collegamento. brave: per le prove (di solito si guarda navigator.brave). */
+  function messaggioCollegamento(e, tipo, brave) {
     var nome = e && e.name, msg = (e && e.message) || String(e);
-    if (nome === 'NotFoundError') return tipo === 'cavo'
-      ? 'Nessuna chiavetta scelta. Collegala tenendo premuto il pulsante (LED che lampeggia) e riprova.'
-      : 'Nessuna chiavetta scelta. Controlla che sia accesa, vicina e con il Bluetooth attivo (codice impostato).';
+    if (brave === undefined) brave = typeof navigator !== 'undefined' && !!navigator.brave;
+    if (nome === 'NotFoundError' && tipo === 'cavo') return 'Nessuna chiavetta scelta. Collegala tenendo premuto il pulsante (LED che lampeggia) e riprova.';
+    if (nome === 'NotFoundError') {
+      var motivo = motivoBluetooth(msg);
+      if (motivo) return motivo + (brave ? BRAVE_BT : '');
+      var chiusa = /cancel/i.test(msg) || !msg;
+      return 'Nessuna chiavetta scelta. Controlla che sia accesa, vicina e con il Bluetooth attivo (codice impostato).' +
+        (chiusa ? '' : ' (Il browser dice: ' + msg + ')');
+    }
     if (nome === 'SecurityError' || nome === 'NotAllowedError') return 'Il browser non ha dato il permesso: ' + msg;
     if (nome === 'NetworkError') return 'Collegamento perso: ' + msg + ' Avvicina la chiavetta e riprova.';
     return msg;
@@ -271,6 +321,8 @@ var Chiavetta = (function () {
     SERVIZIO: SERVIZIO, COMANDO: COMANDO, RISPOSTA: RISPOSTA, USB_VID: USB_VID, USB_PID_CARICAMENTO: USB_PID_CARICAMENTO,
     ERRORI: ERRORI, STATI: STATI, versionePubblicata: versionePubblicata, confrontaVersioni: confrontaVersioni,
     NOME_BASE: NOME_BASE, codiceDaNome: codiceDaNome,
+    NOME_SCELTO_MAX: NOME_SCELTO_MAX, pulisciNome: pulisciNome, soloCaratteriNome: soloCaratteriNome,
+    pacchettoLeggiNome: pacchettoLeggiNome, pacchettoNome: pacchettoNome,
     crc32: crc32, esa: esa, codifica: codifica, controlla: controlla, testo: testo, pacchetti: pacchetti,
     pacchettoStato: pacchettoStato, pacchettoCodice: pacchettoCodice, telaio: telaio, risposta: risposta,
     bluetoothDisponibile: bluetoothDisponibile, usbDisponibile: usbDisponibile,

@@ -27,6 +27,58 @@ test('firmware: test della parte pura in C', { skip: senzaCompilatore }, () => {
   assert.match(r.stdout, / 0 falliti/);
 });
 
+/* docs/2026-11-24-chiavetta-ps2.md: comandi della macchina, tastiera vera, tasti solo tra un tasto e l'altro */
+test('firmware PS/2: test della parte pura in C', { skip: senzaCompilatore }, () => {
+  const exe = compila(cc, 'test_ps2', path.join(CHIAVETTA, 'test', 'test_ps2.c'));
+  const r = spawnSync(exe, [], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /test_ps2: \d+ controlli, 0 falliti/);
+});
+
+/* docs/2026-12-08-prova5-passante-ps2.md: contatori, registro e testo della diagnosi; niente cresce */
+test('firmware PS/2: diagnosi, parte pura in C', { skip: senzaCompilatore }, () => {
+  const exe = compila(cc, 'test_diagnosi', path.join(CHIAVETTA, 'test', 'test_diagnosi.c'));
+  const r = spawnSync(exe, [], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /test_diagnosi: \d+ controlli, 0 falliti/);
+});
+
+/* La PS/2 non porta mai una linea a 5 V (e nemmeno a 3,3 V): i programmi PIO cambiano solo la direzione
+   dei piedini, il valore di uscita resta 0. Se qualcuno cambia il codice in quel senso, questo test lo vede. */
+test('firmware PS/2: i piedini tirano solo a massa, mai in alto', () => {
+  const fs = require('fs');
+  const leggi = (f) => fs.readFileSync(path.join(CHIAVETTA, 'src', f), 'utf8');
+  const senzaCommenti = (c) => c.replace(/\/\/[^\n]*/g, '').replace(/;[^\n]*/g, '');
+  for (const f of ['ps2x2pico/ps2out.pio', 'ps2x2pico/ps2in.pio']) {
+    const pio = senzaCommenti(leggi(f));
+    assert.doesNotMatch(pio, /\b(set|out|mov)\s+pins\b/, f + ': nessuna scrittura del valore dei piedini');
+    assert.doesNotMatch(pio, /\bmov\s+pindirs\b/, f);
+    const sideset = /\.side_set\s+([^\n]+)/.exec(pio);
+    if (sideset) assert.match(sideset[1], /pindirs/, f + ': side-set solo sulla direzione');
+    assert.match(fs.readFileSync(path.join(CHIAVETTA, 'src', f), 'utf8'), /SPDX-License-Identifier: MIT/, f + ': licenza');
+  }
+  const c = leggi('ps2_pio.c').replace(/\/\/[^\n]*/g, '');
+  assert.doesNotMatch(c, /gpio_put|gpio_set_dir\s*\([^)]*(true|GPIO_OUT)|gpio_set_outover|gpio_set_drive/, 'ps2_pio.c non pilota i piedini a mano');
+  const valori = [...c.matchAll(/pio_sm_set_pins_with_mask\([^,]+,[^,]+,\s*([^,]+),/g)].map((m) => m[1].trim());
+  assert.deepEqual(valori, ['0'], 'il valore di uscita dei piedini e\' sempre 0');
+  assert.match(fs.readFileSync(path.join(CHIAVETTA, 'LICENZE-TERZE-PARTI.txt'), 'utf8'), /ps2x2pico[\s\S]*MIT/);
+});
+
+/* La PS/2 (secondo core) e il chip wireless (primo core) non devono dividersi un PIO: il chip wireless lo cerca
+   partendo dal pio2 e riscrive a ogni trasferimento il registro CTRL, comune a tutto il PIO. */
+test('firmware PS/2: niente PIO in comune con il chip wireless', () => {
+  const fs = require('fs');
+  const c = fs.readFileSync(path.join(CHIAVETTA, 'src', 'ps2_pio.c'), 'utf8').replace(/\/\/[^\n]*/g, '');
+  const pio = [...c.matchAll(/#define\s+PIO_(MACCHINA|TASTIERA)\s+(pio\d)/g)].map((m) => m[2]).sort();
+  assert.deepEqual(pio, ['pio0', 'pio1'], 'la PS/2 usa pio0 e pio1, il pio2 resta al chip wireless');
+  assert.doesNotMatch(c, /pio2/);
+  assert.doesNotMatch(c, /pio_sm_set_enabled\s*\(/, 'accensione dei programmi solo con scritture atomiche (accendi_sm)');
+  assert.doesNotMatch(c, /->ctrl\s*=[^=]/, 'nessuna riscrittura intera del registro CTRL');
+  // la PS/2 parte prima del chip wireless, cosi' sceglie i PIO per prima
+  const main = fs.readFileSync(path.join(CHIAVETTA, 'src', 'main.c'), 'utf8');
+  assert.ok(main.indexOf('ps2_pio_avvia();') >= 0 && main.indexOf('ps2_pio_avvia();') < main.indexOf('cyw43_arch_init()'));
+});
+
 test('sito: CRC-32, testo, pacchetti e risposte', () => {
   assert.equal(Chiavetta.crc32(Buffer.from('123456789')), 0xCBF43926);
   assert.equal(Chiavetta.esa(0xA), '0000000A');
@@ -82,7 +134,57 @@ test('sito: codice della chiavetta dal nome del dispositivo', () => {
   assert.equal(Chiavetta.codiceDaNome('Chiavetta misure'), null, 'firmware vecchio');
   assert.equal(Chiavetta.codiceDaNome('Chiavetta misure - caricamento'), null);
   assert.equal(Chiavetta.codiceDaNome(undefined), null);
-  assert.equal(Chiavetta.codiceDaNome('Altra tastiera 3F2A'), null);
+  // nome scelto (docs/2026-12-11-nome-scelto-chiavetta.md): il codice resta in fondo
+  assert.equal(Chiavetta.codiceDaNome('Macchina 1 3F2A'), '3F2A');
+  assert.equal(Chiavetta.codiceDaNome('Macchina 1 3F2A - caricamento'), '3F2A');
+  assert.equal(Chiavetta.codiceDaNome('ABCDEFGHIJKLMNOPQRSTUVWX 3F2A'), '3F2A');
+  assert.equal(Chiavetta.codiceDaNome('Macchina 1'), null);
+  assert.equal(Chiavetta.codiceDaNome(' 3F2A'), null, 'senza nome davanti');
+});
+
+/* docs/2026-12-12-messaggio-bluetooth.md: Chromium dà NotFoundError a casi diversi, cambia solo il testo */
+test('sito: messaggio del Bluetooth secondo il motivo vero', () => {
+  const errore = (testo, nome = 'NotFoundError') => Object.assign(new Error(testo), { name: nome });
+  const M = (testo, brave = false, tipo = 'bluetooth') => Chiavetta.messaggioCollegamento(errore(testo), tipo, brave);
+  const chiusa = M('User cancelled the requestDevice() chooser.');
+  assert.match(chiusa, /^Nessuna chiavetta scelta\./);
+  assert.doesNotMatch(chiusa, /Il browser dice|Brave/);
+  assert.equal(M('User cancelled the requestDevice() chooser.', true), chiusa, 'con Brave, finestra chiusa: uguale');
+  assert.match(M('Bluetooth permission has been blocked.'), /^Il browser ha bloccato il Bluetooth per questo sito\..*Dispositivi Bluetooth/);
+  assert.doesNotMatch(M('Bluetooth permission has been blocked.'), /Brave/);
+  assert.match(M('Bluetooth permission has been blocked.', true), /brave:\/\/settings\/content\/bluetoothDevices.*brave:\/\/flags/);
+  assert.match(M('Bluetooth adapter not available.'), /^Il Bluetooth di questo dispositivo è spento o non disponibile/);
+  assert.match(M('Web Bluetooth API globally disabled.'), /^Il Bluetooth dei siti è spento in questo browser.*Chrome o Edge/);
+  // testo sconosciuto: il messaggio di sempre, con il testo del browser
+  assert.match(M('Qualcosa di nuovo.'), /^Nessuna chiavetta scelta\..*\(Il browser dice: Qualcosa di nuovo\.\)$/);
+  // il cavo non cambia
+  assert.match(M('Bluetooth permission has been blocked.', false, 'cavo'), /^Nessuna chiavetta scelta\. Collegala tenendo premuto/);
+  assert.match(Chiavetta.messaggioCollegamento(errore('Access denied.', 'SecurityError'), 'cavo', false), /^Il browser non ha dato il permesso: Access denied\.$/);
+});
+
+test('sito: nome scelto, pulizia e pacchetti come nel firmware', () => {
+  const P = Chiavetta.pulisciNome;
+  assert.equal(P('Macchina 1'), 'Macchina 1');
+  assert.equal(P('  Macchina   1  '), 'Macchina 1');
+  assert.equal(P('Reparto-2 (sx) a/b_c.d'), 'Reparto-2 (sx) a/b_c.d');
+  assert.equal(P(''), '');
+  assert.equal(P('    '), '');
+  assert.equal(P('ABCDEFGHIJKLMNOPQRSTUVWX'), 'ABCDEFGHIJKLMNOPQRSTUVWX');
+  assert.equal(P('ABCDEFGHIJKLMNOPQRSTUVWXY'), null);
+  assert.equal(P('ABCDEFGHIJKLMNOPQRSTUVWX Y'), null);
+  assert.equal(P('ABCDEFGHIJKLMNOPQRSTUVWX   '), 'ABCDEFGHIJKLMNOPQRSTUVWX');
+  for (const s of ['Macchina\t1', 'Macchina:1', 'Città', 'A\u0000B', 'Macchina\n1']) assert.equal(P(s), null, JSON.stringify(s));
+  assert.equal(Chiavetta.soloCaratteriNome('Città: 1/2 (sx)!'), 'Citt 1/2 (sx)');
+
+  assert.deepEqual([...Chiavetta.pacchettoLeggiNome()], [0x4E]);
+  assert.deepEqual([...Chiavetta.pacchettoNome(' Macchina  1 ')], [0x4E, ...Buffer.from('Macchina 1')]);
+  assert.deepEqual([...Chiavetta.pacchettoNome('')], [0x4E, 0x20], 'nome di fabbrica: uno spazio');
+  assert.throws(() => Chiavetta.pacchettoNome('Macchina:1'));
+
+  assert.deepEqual(Chiavetta.risposta('NOME Macchina 1 3F2A'), { tipo: 'nome', nome: 'Macchina 1 3F2A', codice: '3F2A' });
+  assert.deepEqual(Chiavetta.risposta('NOME Chiavetta misure 3F2A\n'), { tipo: 'nome', nome: 'Chiavetta misure 3F2A', codice: '3F2A' });
+  assert.equal(Chiavetta.risposta('ERRORE NOME 0').tipo, 'errore');
+  assert.match(Chiavetta.risposta('ERRORE NOME 0').messaggio, /nome non valido/);
 });
 
 test('sito e firmware usano le stesse costanti (UUID, USB, limiti, errori, stati)', () => {
@@ -109,6 +211,8 @@ test('sito e firmware usano le stesse costanti (UUID, USB, limiti, errori, stati
 
   // nome della chiavetta: stessa base; nel GATT lo dà il firmware (dinamico), uguale a quello annunciato
   assert.equal(/#define DATI_NOME_BASE "([^"]+)"/.exec(datiH)[1], Chiavetta.NOME_BASE);
+  assert.equal(define(datiH, 'DATI_NOME_SCELTO_MAX'), Chiavetta.NOME_SCELTO_MAX);
+  assert.equal(Chiavetta.NOME_SCELTO_MAX + 5, define(datiH, 'DATI_NOME_MAX'), 'nome + spazio + codice = limite del Bluetooth');
   assert.match(gatt, /CHARACTERISTIC, GAP_DEVICE_NAME, READ \| DYNAMIC,/);
   assert.ok(bleC.includes('H_NOME         ATT_CHARACTERISTIC_GAP_DEVICE_NAME_01_VALUE_HANDLE'));
   const senzaCommenti = (c) => c.replace(/\/\/[^\n]*/g, '');
@@ -214,6 +318,27 @@ test('sito e firmware insieme: cavo, Bluetooth, tasti scritti ed errori', { skip
     assert.deepEqual(await sim.comando('BT ' + esa(Chiavetta.pacchettoCodice(123456))), ['R ERRORE CODICE 0']);
     assert.deepEqual(await sim.comando('CAVO ' + esa(Chiavetta.telaio(Chiavetta.pacchettoCodice(123456)))), ['R CODICE OK']);
     assert.deepEqual(await sim.comando('CAVO ' + esa(Chiavetta.telaio(Chiavetta.pacchettoCodice(null)))), ['R CODICE SPENTO']);
+
+    // nome scelto (docs/2026-12-11-nome-scelto-chiavetta.md): via Bluetooth e con il cavo, poi di fabbrica
+    const nome = async (via, p) => (await sim.comando(via === 'BT' ? 'BT ' + esa(p) : 'CAVO ' + esa(Chiavetta.telaio(p))));
+    assert.deepEqual(await nome('BT', Chiavetta.pacchettoLeggiNome()), ['R NOME Chiavetta misure 3F2A']);
+    assert.deepEqual(await nome('BT', Chiavetta.pacchettoNome('Macchina 1')), ['R NOME Macchina 1 3F2A']);
+    assert.deepEqual(await nome('CAVO', Chiavetta.pacchettoLeggiNome()), ['R NOME Macchina 1 3F2A']);
+    assert.deepEqual(await nome('CAVO', Chiavetta.pacchettoNome('Macchina 2')), ['R NOME Macchina 2 3F2A']);
+    const r = Chiavetta.risposta((await nome('BT', Chiavetta.pacchettoLeggiNome()))[0].slice(2));
+    assert.deepEqual(r, { tipo: 'nome', nome: 'Macchina 2 3F2A', codice: '3F2A' });
+    // un nome non valido scritto a mano: rifiutato, resta quello di prima
+    assert.deepEqual(await nome('BT', Uint8Array.from([0x4E, ...Buffer.from('Macchina:3')])), ['R ERRORE NOME 0']);
+    // la flash che non riesce: errore, resta quello di prima
+    assert.deepEqual(await sim.comando('FLASH guasta'), ['OK']);
+    assert.deepEqual(await nome('BT', Chiavetta.pacchettoNome('Macchina 3')), ['R ERRORE MEMORIA 0']);
+    assert.deepEqual(await sim.comando('FLASH buona'), ['OK']);
+    assert.deepEqual(await nome('BT', Chiavetta.pacchettoLeggiNome()), ['R NOME Macchina 2 3F2A']);
+    // i valori si mandano come prima e il nome resta
+    for (const p of Chiavetta.pacchetti(byte2, 180)) ultima = await sim.comando('BT ' + esa(p));
+    assert.deepEqual(ultima, ['R OK 6 ' + crc2]);
+    assert.deepEqual(await nome('BT', Chiavetta.pacchettoLeggiNome()), ['R NOME Macchina 2 3F2A']);
+    assert.deepEqual(await nome('BT', Chiavetta.pacchettoNome('')), ['R NOME Chiavetta misure 3F2A']);
   } finally {
     sim.chiudi();
   }

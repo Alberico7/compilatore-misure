@@ -8,6 +8,12 @@
 #error "manca FIRMWARE_VERSIONE (la passa CMakeLists.txt)"
 #endif
 
+static size_t rispondi_nome(const sistema_t *s, char *out, size_t max) {
+    char completo[DATI_NOME_MAX + 1];
+    dati_nome(completo, sizeof(completo), s->id, s->nome);
+    return risposta_nome(out, max, completo);
+}
+
 size_t protocollo_elabora(sistema_t *s, ricevitore_t *r, bool cavo,
                           const uint8_t *p, size_t n, char *out, size_t max, uint32_t ora) {
     switch (ric_pacchetto(r, p, n)) {
@@ -26,6 +32,14 @@ size_t protocollo_elabora(sistema_t *s, ricevitore_t *r, bool cavo,
         int k = snprintf(out, max, "CODICE %s", dati_codice_valido(s->codice) ? "OK" : "SPENTO");
         return k < 0 ? 0 : (size_t)k < max ? (size_t)k : max - 1;
     }
+    case RIC_NOME:   // docs/2026-12-11-nome-scelto-chiavetta.md
+        // mentre scrive non si salva: la flash fermerebbe anche il passante PS/2
+        if (!s->caricamento && motore_occupato(s->motore)) return risposta_errore(out, max, ERR_OCCUPATO, 0);
+        if (!s->salva_nome(r->nome, s->ctx)) return risposta_errore(out, max, ERR_MEMORIA, 0);
+        memcpy(s->nome, r->nome, sizeof(s->nome));
+        return rispondi_nome(s, out, max);
+    case RIC_LEGGI_NOME:
+        return rispondi_nome(s, out, max);
     case RIC_COMPLETO: {
         // mentre scrive i valori non si toccano
         if (!s->caricamento && motore_occupato(s->motore)) return risposta_errore(out, max, ERR_OCCUPATO, 0);

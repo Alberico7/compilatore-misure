@@ -174,7 +174,17 @@ static const char *const stringhe[] = {
     "Caricamento valori",                   // 5: interfaccia WebUSB
 };
 
-static uint16_t buf_stringa[40];
+// Prodotto: nome scelto (24) + spazio + codice (4) + " - caricamento" (14) = 43 caratteri al massimo
+#define STRINGA_MAX 48u
+static uint16_t buf_stringa[1 + STRINGA_MAX];
+static char nome_scelto[DATI_NOME_SCELTO_MAX + 1];   // "" = nome di fabbrica
+
+void usb_imposta_nome(const char *scelto) {
+    size_t n = scelto ? strlen(scelto) : 0;
+    if (n > DATI_NOME_SCELTO_MAX) n = DATI_NOME_SCELTO_MAX;
+    if (n) memcpy(nome_scelto, scelto, n);
+    nome_scelto[n] = '\0';
+}
 
 const uint16_t *tud_descriptor_string_cb(uint8_t indice, uint16_t lingua) {
     (void)lingua;
@@ -189,20 +199,20 @@ const uint16_t *tud_descriptor_string_cb(uint8_t indice, uint16_t lingua) {
         for (size_t i = 0; i < n; i++) buf_stringa[1 + i] = (uint16_t)seriale[i];
     } else if (indice == 2 || indice == 4) {
         // il nome con le ultime 4 cifre dell'ID del chip, come nel Bluetooth
-        char seriale[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1], s[40];
+        char seriale[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1], s[STRINGA_MAX + 1];
         pico_get_unique_board_id_string(seriale, sizeof(seriale));
-        n = dati_nome(s, sizeof(s), seriale);
+        n = dati_nome(s, sizeof(s), seriale, nome_scelto);
         static const char caricamento[] = " - caricamento";
         if (indice == 4 && n + sizeof(caricamento) <= sizeof(s)) {
             memcpy(s + n, caricamento, sizeof(caricamento));
             n += sizeof(caricamento) - 1;
         }
-        if (n > 39) n = 39;
+        if (n > STRINGA_MAX) n = STRINGA_MAX;
         for (size_t i = 0; i < n; i++) buf_stringa[1 + i] = (uint16_t)s[i];
     } else if (indice < sizeof(stringhe) / sizeof(stringhe[0])) {
         const char *s = stringhe[indice];
         n = strlen(s);
-        if (n > 39) n = 39;
+        if (n > STRINGA_MAX) n = STRINGA_MAX;
         for (size_t i = 0; i < n; i++) buf_stringa[1 + i] = (uint16_t)s[i];
     } else {
         return NULL;
